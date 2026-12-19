@@ -923,6 +923,110 @@
                 border-top: none;
             }
 
+            .profile-create-controls {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+            }
+
+            #profile-name {
+                flex: 1;
+                min-width: 0;
+            }
+
+            #current-profile {
+                min-width: 0;
+                overflow-wrap: anywhere;
+            }
+
+            #profile-list button,
+            .profile-create-controls button {
+                flex-shrink: 0;
+            }
+
+            #profile-peer .button-container,
+            #sync-history .button-container {
+                flex-wrap: wrap;
+                margin-top: 10px;
+            }
+
+            .peer-summary {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 4px 20px;
+                margin: 0 0 12px;
+            }
+
+            #sync-history-list:empty {
+                display: none;
+            }
+
+            #sync-history-title {
+                margin: 0;
+                font-size: 14px;
+                font-weight: 600;
+            }
+
+            #sync-history-list > * {
+                flex-wrap: wrap;
+            }
+
+            #sync-history-list > * > span {
+                flex: 1 1 200px;
+                min-width: 0;
+                overflow-wrap: anywhere;
+            }
+
+            #sync-history-list button {
+                flex-shrink: 0;
+            }
+
+            #sync-review-dialog {
+                max-width: 680px;
+            }
+
+            #sync-review-dialog .dialog-form {
+                max-height: 60vh;
+                overflow: auto;
+            }
+
+            #sync-review-dialog table {
+                width: 100%;
+                table-layout: fixed;
+                border-collapse: collapse;
+            }
+
+            #sync-review-dialog th,
+            #sync-review-dialog td {
+                padding: 10px 8px;
+                border-bottom: 1px solid var(--separator-soft);
+                text-align: start;
+                vertical-align: top;
+                overflow-wrap: anywhere;
+            }
+
+            #sync-review-dialog th {
+                font-size: 12px;
+                font-weight: 600;
+            }
+
+            #sync-review-dialog .dialog-footer {
+                flex-wrap: wrap;
+            }
+
+            .peer-code {
+                margin-top: 12px;
+            }
+
+            .peer-code textarea {
+                display: block;
+                margin-top: 6px;
+            }
+
+            #profiles-error {
+                color: var(--error);
+            }
+
             @media (max-width: 720px) {
                 body {
                     grid-template-columns: minmax(0, 1fr);
@@ -981,6 +1085,7 @@
                 <button id="tab-button-blocking" class="tab-button" data-tab="blocking" role="tab">
                     Content blocking
                 </button>
+                <button id="tab-button-profiles" class="tab-button" data-tab="profiles" role="tab">Profiles</button>
                 <button id="tab-button-feedback" class="tab-button" data-tab="feedback" role="tab">Feedback</button>
                 <button id="tab-button-advanced" class="tab-button" data-tab="advanced" role="tab">Advanced</button>
             </div>
@@ -1560,6 +1665,142 @@
                 </div>
             </div>
 
+            <div class="tab-panel" id="tab-profiles" data-title="Profiles">
+                <h3 class="card-title">Profiles on this machine</h3>
+                <div class="card">
+                    <div class="card-body">
+                        <div class="card-group">
+                            <div id="profile-list" class="boxed-list" role="list" aria-label="Profiles">
+                                <div role="listitem">
+                                    <span class="item-name" id="current-profile">Loading?</span>
+                                    <span class="description">Current profile</span>
+                                </div>
+                            </div>
+                            <p id="profile-temporary-note" class="description" hidden>
+                                This is a temporary profile. Sync is unavailable.
+                            </p>
+                        </div>
+                        <form id="create-profile-form" class="card-group">
+                            <label for="profile-name">New profile name</label>
+                            <div class="profile-create-controls">
+                                <input
+                                    id="profile-name"
+                                    type="text"
+                                    placeholder="e.g. work"
+                                    autocomplete="off"
+                                    spellcheck="false"
+                                    aria-describedby="profile-name-hint"
+                                    aria-errormessage="profiles-error"
+                                    required
+                                    disabled
+                                />
+                                <button id="create-profile" class="secondary-button" type="submit" disabled>
+                                    Create profile
+                                </button>
+                            </div>
+                            <p id="profile-name-hint" class="description">
+                                Use lowercase letters a–z, numbers 0–9, hyphens and underscores.
+                            </p>
+                        </form>
+                    </div>
+                </div>
+
+                <p id="profiles-error" class="description" role="alert" tabindex="-1" hidden></p>
+                <h3 class="card-title">Peer-to-peer profile sync</h3>
+                <div class="card">
+                    <div class="card-body">
+                        <div class="card-group inline-container">
+                            <span>
+                                <span id="profile-sync-state">Loading…</span>
+                                <p class="description">
+                                    Sync appearance and tab layout while both Settings pages are open. Browsing data
+                                    stays on this machine. Turning off sync removes only this profile's local setup.
+                                </p>
+                            </span>
+                            <button id="create-profile-sync" class="secondary-button" disabled>Create sync</button>
+                            <button id="delete-profile-sync" class="secondary-button" hidden disabled>
+                                Turn off sync
+                            </button>
+                        </div>
+                        <div id="profile-peer" class="card-group" hidden>
+                            <div class="peer-summary description" aria-label="Sync on this machine">
+                                <span>This machine</span>
+                                <span>Connected devices: <span id="peer-count">0</span></span>
+                                <span>Last synced this session: <span id="peer-last-sync">Never</span></span>
+                            </div>
+                            <p id="peer-help" class="description">
+                                Share codes only with a trusted device on your local network. Codes contain network
+                                addresses and expire after five minutes.
+                            </p>
+                            <p id="peer-direction" class="description">
+                                The joining device previews incoming preferences before accepting them. Then changes
+                                sync both ways. Pause freezes sync on both devices until resumed. Disconnect ends this
+                                session; closing Settings also disconnects.
+                            </p>
+                            <div id="peer-input-group" class="peer-code">
+                                <label for="peer-input">Paste the other device's invite or reply</label>
+                                <textarea
+                                    id="peer-input"
+                                    rows="3"
+                                    maxlength="65536"
+                                    spellcheck="false"
+                                    aria-describedby="peer-help peer-direction"
+                                ></textarea>
+                            </div>
+                            <div class="button-container">
+                                <button id="invite-peer" class="secondary-button" type="button">Create invite</button>
+                                <button id="join-peer" class="secondary-button" type="button">Join from invite</button>
+                                <button id="connect-peer" class="primary-button" type="button" hidden>
+                                    Connect with reply
+                                </button>
+                                <button id="disconnect-peer" class="secondary-button" type="button" hidden>
+                                    Disconnect
+                                </button>
+                                <button id="pause-peer" class="secondary-button" type="button" hidden>
+                                    Pause sync
+                                </button>
+                                <button id="resume-peer" class="secondary-button" type="button" hidden>
+                                    Resume sync
+                                </button>
+                            </div>
+                            <div id="peer-output-group" class="peer-code" hidden>
+                                <label for="peer-output">Copy this code to the other device</label>
+                                <textarea
+                                    id="peer-output"
+                                    rows="3"
+                                    readonly
+                                    spellcheck="false"
+                                    aria-describedby="peer-status"
+                                ></textarea>
+                            </div>
+                            <p id="peer-status" class="description" role="status" aria-live="polite">
+                                No device connected.
+                            </p>
+                        </div>
+                        <section id="sync-history" class="card-group" aria-labelledby="sync-history-title">
+                            <h4 id="sync-history-title">Sync history</h4>
+                            <p class="description">
+                                This machine keeps up to 10 snapshots for 30 days, even after sync is turned off.
+                                Restoring a snapshot ends live sync for this profile.
+                            </p>
+                            <div
+                                id="sync-history-list"
+                                class="boxed-list"
+                                role="list"
+                                aria-label="Sync snapshots"
+                            ></div>
+                            <div class="button-container">
+                                <button id="undo-sync" class="secondary-button" type="button" hidden>
+                                    Undo last change
+                                </button>
+                            </div>
+                            <p id="sync-history-status" class="description" role="status" aria-live="polite"></p>
+                        </section>
+                    </div>
+                </div>
+                <p id="profiles-status" class="description" role="status" hidden></p>
+            </div>
+
             <div class="tab-panel" id="tab-feedback" data-title="Feedback">
                 <div class="card">
                     <div class="card-body">
@@ -1687,6 +1928,58 @@
                 </div>
             </div>
         </main>
+
+        <dialog
+            id="delete-profile-sync-dialog"
+            closedby="any"
+            aria-labelledby="delete-profile-sync-title"
+            aria-describedby="delete-profile-sync-description"
+        >
+            <div class="dialog-header">
+                <h3 id="delete-profile-sync-title" class="dialog-title">Turn off sync?</h3>
+            </div>
+            <div class="dialog-form">
+                <p id="delete-profile-sync-description">
+                    This removes this profile's sync setup on this machine. Your local data and other devices' setups
+                    stay unchanged.
+                </p>
+            </div>
+            <div class="dialog-footer">
+                <button id="cancel-delete-profile-sync" class="secondary-button" autofocus>Cancel</button>
+                <button id="confirm-delete-profile-sync" class="secondary-button">Turn off sync</button>
+            </div>
+        </dialog>
+
+        <dialog
+            id="sync-review-dialog"
+            closedby="any"
+            aria-labelledby="sync-review-title"
+            aria-describedby="sync-review-description"
+        >
+            <div class="dialog-header">
+                <h3 id="sync-review-title" class="dialog-title">Review incoming preferences</h3>
+            </div>
+            <div class="dialog-form">
+                <p id="sync-review-description">
+                    Review what will change on this machine. Apply these preferences to start syncing, or cancel to keep
+                    your current settings.
+                </p>
+                <table aria-label="Incoming preference changes">
+                    <thead>
+                        <tr>
+                            <th scope="col">Preference</th>
+                            <th scope="col">This machine</th>
+                            <th scope="col">Incoming</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sync-review-changes"></tbody>
+                </table>
+            </div>
+            <div class="dialog-footer">
+                <button id="keep-settings" class="secondary-button" type="button" autofocus>Keep my settings</button>
+                <button id="apply-settings" class="primary-button" type="button">Apply and sync</button>
+            </div>
+        </dialog>
 
         <dialog id="languages-dialog" closedby="any">
             <div class="dialog-header">
@@ -1875,6 +2168,7 @@
         <script src="resource://ladybird/about-pages/settings/network.js" type="module"></script>
         <script src="resource://ladybird/about-pages/settings/permissions.js" type="module"></script>
         <script src="resource://ladybird/about-pages/settings/privacy.js" type="module"></script>
+        <script src="resource://ladybird/about-pages/settings/profiles.js" type="module"></script>
         <script src="resource://ladybird/about-pages/settings/search.js" type="module"></script>
         <script src="resource://ladybird/about-pages/settings/services.js" type="module"></script>
         <script src="resource://ladybird/about-pages/settings/startup.js" type="module"></script>

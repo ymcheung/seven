@@ -71,6 +71,18 @@ private:
     void load_current_settings();
     void broadcast_settings_change();
 
+    void send_profiles(JsonObject data = {});
+    void broadcast_profiles_change();
+    void load_profiles(JsonValue const&);
+    void create_profile(JsonValue const&);
+    void open_profile(JsonValue const&);
+    void create_profile_sync(JsonValue const&);
+    void delete_profile_sync(JsonValue const&);
+    void claim_sync_session(JsonValue const&);
+    void load_sync_history(JsonValue const&);
+    void change_sync_preferences(JsonValue const&, bool restore);
+    void stop_sync_sessions();
+
     void complete_first_run(JsonValue const&);
     void make_default_browser(JsonValue const&);
 

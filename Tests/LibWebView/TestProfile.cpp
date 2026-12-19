@@ -68,6 +68,42 @@ TEST_CASE(profile_names)
     EXPECT(!WebView::Profile::is_valid_name("has/slash"sv));
 }
 
+TEST_CASE(named_profile_management)
+{
+    remove_test_root();
+    auto profile_roots = roots();
+    EXPECT(TRY_OR_FAIL(WebView::Profile::named_profiles(profile_roots)).is_empty());
+    EXPECT(WebView::Profile::create_named("../work"sv, profile_roots).is_error());
+    auto work = TRY_OR_FAIL(WebView::Profile::create_named("work"sv, profile_roots));
+    EXPECT(WebView::Profile::create_named("work"sv, profile_roots).is_error());
+    auto custom = TRY_OR_FAIL(WebView::Profile::create({ .name = "custom" }, profile_roots));
+    EXPECT_EQ(custom.display_name(), "custom"sv);
+    auto names = TRY_OR_FAIL(WebView::Profile::named_profiles(profile_roots));
+    EXPECT_EQ(names.size(), 2u);
+    EXPECT_EQ(names.at(0), custom.identifier());
+    EXPECT_EQ(names.at(1), work.identifier());
+    remove_test_root();
+}
+
+TEST_CASE(profile_sync_lifecycle)
+{
+    remove_test_root();
+    auto profile = TRY_OR_FAIL(WebView::Profile::create_named("work"sv, roots()));
+    auto other = TRY_OR_FAIL(WebView::Profile::create_named("home"sv, roots()));
+    auto original = TRY_OR_FAIL(profile.create_sync());
+    EXPECT_EQ(TRY_OR_FAIL(profile.create_sync()), original);
+    EXPECT(!TRY_OR_FAIL(other.sync_id()).has_value());
+    TRY_OR_FAIL(profile.delete_sync(original));
+    EXPECT(!TRY_OR_FAIL(profile.sync_id()).has_value());
+    auto replacement = TRY_OR_FAIL(profile.create_sync());
+    EXPECT_NE(original, replacement);
+    EXPECT(profile.delete_sync(original).is_error());
+    EXPECT_EQ(TRY_OR_FAIL(profile.sync_id()).value(), replacement);
+    auto temporary = TRY_OR_FAIL(WebView::Profile::create({ .temporary = true }, roots()));
+    EXPECT(temporary.create_sync().is_error());
+    remove_test_root();
+}
+
 TEST_CASE(routing_identity)
 {
     EXPECT_EQ(WebView::Profile::routing_identifier("/profiles/default"sv), WebView::Profile::routing_identifier("/profiles/default"sv));

@@ -32,6 +32,8 @@
         <true/>
         <key>NSHighResolutionCapable</key>
         <string>True</string>
+        <key>NSLocalNetworkUsageDescription</key>
+        <string>Ladybird uses your local network to sync appearance and tab preferences with your other devices.</string>
         <key>NSLocationUsageDescription</key>
         <string>Ladybird needs your location to provide it to websites that request geolocation access.</string>
         <key>NSLocationWhenInUseUsageDescription</key>
