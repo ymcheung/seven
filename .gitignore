@@ -21,6 +21,7 @@ Toolchain/Local
 .vscode
 .vs
 .ccls-cache
+/.codegraph/
 compile_commands.json
 .cache
 .clang_complete

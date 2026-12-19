@@ -22,7 +22,10 @@ libhttp_rust = { path = "../../LibHTTP/Rust" }
 libwebcommon_rust = { path = "../../LibWebCommon/Rust" }
 liburl_rust = { path = "../../LibURL/Rust", default-features = false }
 rustc-demangle = "0.1"
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+socket2 = { version = "0.6", features = ["all"] }
 
 [dev-dependencies]
 libcrypto_rust = { path = "../../LibCrypto/Rust", features = ["link-openssl"] }

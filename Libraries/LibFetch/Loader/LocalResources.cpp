@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibCore/BrowserDisplayName.h>
 #include <LibCore/Resource.h>
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibFetch/Loader/LocalResources.h>
@@ -30,7 +31,13 @@ ErrorOr<LocalResource, ByteString> load_about_page(URL::URL const& url)
     if (about_directory->children().contains_slow(target_file.view())) {
         auto resource = Core::Resource::load_from_uri(ByteString::formatted("resource://ladybird/about-pages/{}", target_file));
         if (!resource.is_error()) {
-            auto data = TRY(copy_bytes(resource.value()->data()));
+            auto html = StringView { resource.value()->data() };
+            ByteString localized;
+            if (html.contains("@browser-name@"sv)) {
+                localized = html.replace("@browser-name@"sv, Core::system_browser_display_name(), ReplaceMode::All);
+                html = localized.view();
+            }
+            auto data = TRY(copy_bytes(html.bytes()));
             return LocalResource {
                 .data = move(data),
                 .response_headers = HTTP::HeaderList::create({ { "Content-Type"sv, "text/html; charset=UTF-8"sv } }),

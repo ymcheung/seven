@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibCore/BrowserVersion.h>
 #include <LibCore/Environment.h>
 #include <LibCore/GeolocationProvider.h>
 #include <LibCore/System.h>
@@ -13,6 +12,7 @@
 #include <LibWebView/URL.h>
 #include <LibWebView/Utilities.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/BrowserDisplayName.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
@@ -196,7 +196,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             app->offer_to_restore_unexpectedly_closed_tabs();
         } else {
             auto& window = app->new_window(browser_options.urls, configuration);
-            window.setWindowTitle(BROWSER_PRODUCT_NAME);
+            window.setWindowTitle(Ladybird::browser_product_name());
             app->offer_to_restore_unexpectedly_closed_tabs();
         }
     }

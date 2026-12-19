@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/JsonObject.h>
+#include <LibCore/Timer.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/PermissionManager.h>
@@ -14,6 +15,10 @@
 #include <LibWebView/WebUI.h>
 
 namespace WebView {
+
+namespace FFI {
+struct NearbySession;
+}
 
 class SettingsUI;
 
@@ -40,6 +45,7 @@ class WEBVIEW_API SettingsUI final
     friend class SettingsUISitePermissionsObserver;
 
 public:
+    virtual ~SettingsUI() override;
     void default_browser_status_changed(Badge<Application>) { broadcast_settings_change(); }
     void platform_passkeys_did_change(Badge<AuthenticatorManager>);
 
@@ -70,6 +76,24 @@ private:
     JsonObject serialize_settings() const;
     void load_current_settings();
     void broadcast_settings_change();
+
+    void send_profiles(JsonObject data = {});
+    void broadcast_profiles_change();
+    void load_profiles(JsonValue const&);
+    void create_profile(JsonValue const&);
+    void open_profile(JsonValue const&);
+    void create_profile_sync(JsonValue const&);
+    void delete_profile_sync(JsonValue const&);
+    void claim_sync_session(JsonValue const&);
+    void handle_nearby_sync(JsonValue const&);
+    void poll_nearby_sync();
+    void close_nearby_sync(StringView reason = {});
+    FFI::NearbySession* m_nearby_session { nullptr };
+    RefPtr<Core::Timer> m_nearby_timer;
+    bool m_nearby_connected { false };
+    void load_sync_history(JsonValue const&);
+    void change_sync_preferences(JsonValue const&, bool restore);
+    void stop_sync_sessions();
 
     void complete_first_run(JsonValue const&);
     void make_default_browser(JsonValue const&);

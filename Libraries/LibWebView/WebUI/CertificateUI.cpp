@@ -43,9 +43,9 @@ static JsonArray certificate_error_reasons(BrowsingSession::CertificateException
 
     JsonArray reasons;
     if (has_flag(certificate.errors, SelfSigned))
-        reasons.must_append("It is self-signed, or its chain ends at a self-signed root that Ladybird doesn't trust."sv);
+        reasons.must_append("It is self-signed, or its chain ends at a self-signed root that this browser doesn't trust."sv);
     if (has_flag(certificate.errors, UnknownIssuer))
-        reasons.must_append("It comes from an issuer that Ladybird doesn't know or doesn't trust."sv);
+        reasons.must_append("It comes from an issuer that this browser doesn't know or doesn't trust."sv);
     if (has_flag(certificate.errors, Expired))
         reasons.must_append("It has expired. If the date and time of this computer are wrong, correct them instead."sv);
     if (has_flag(certificate.errors, NotYetValid))

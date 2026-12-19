@@ -1468,18 +1468,7 @@ ErrorOr<void> Application::create_profile([[maybe_unused]] Optional<StringView> 
     }
 #endif
 
-    ProfileRoots profile_roots {
-        .config = Core::StandardPaths::config_directory(),
-        .data = Core::StandardPaths::user_data_directory(),
-        .cache = Core::StandardPaths::cache_directory(),
-        .runtime = TRY(Core::StandardPaths::runtime_directory()),
-        .temporary = Core::StandardPaths::tempfile_directory(),
-    };
-#if defined(AK_OS_WINDOWS)
-    // These StandardPaths values already contain "Ladybird" on Windows. Use their parents as the platform roots for profile layouts.
-    profile_roots.data = LexicalPath { profile_roots.data }.parent().string();
-    profile_roots.cache = LexicalPath { profile_roots.cache }.parent().string();
-#endif
+    auto profile_roots = TRY(Profile::standard_roots());
 
     m_instance_data_directory = LexicalPath::join(profile_roots.data, "Ladybird"sv).string();
 

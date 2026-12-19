@@ -14,7 +14,6 @@
 #include <AK/StdLibExtras.h>
 #include <AK/TypeCasts.h>
 #include <AK/Vector.h>
-#include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
@@ -22,6 +21,7 @@
 #include <LibWebView/URL.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BackgroundTabLoader.h>
+#include <UI/Qt/BrowserDisplayName.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
@@ -1718,10 +1718,8 @@ int BrowserWindow::tab_index(Tab* tab)
 
 void BrowserWindow::update_window_title(QString const& title)
 {
-    char const* format = is_private() == WebView::IsPrivate::Yes
-        ? "%1 - " BROWSER_PRODUCT_NAME " (Private)"
-        : "%1 - " BROWSER_PRODUCT_NAME;
-    setWindowTitle(QString(format).arg(title));
+    auto format = is_private() == WebView::IsPrivate::Yes ? QStringLiteral("%1 - %2 (Private)") : QStringLiteral("%1 - %2");
+    setWindowTitle(format.arg(title, browser_product_name()));
 }
 
 void BrowserWindow::tab_title_changed(int index, QString const& title)

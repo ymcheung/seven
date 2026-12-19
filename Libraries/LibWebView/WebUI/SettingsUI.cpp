@@ -4,16 +4,27 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/InsertionSort.h>
 #include <AK/JsonArray.h>
+#include <AK/LexicalPath.h>
 #include <AK/Platform.h>
+#include <AK/Random.h>
+#include <AK/ScopeGuard.h>
+#include <AK/Time.h>
 #include <AK/Utf16String.h>
 #include <LibCore/BrowserVersion.h>
+#include <LibCore/Directory.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/File.h>
 #include <LibCore/GeolocationProvider.h>
 #include <LibCore/Promise.h>
+#include <LibCore/Process.h>
+#include <LibCore/System.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibRequests/RequestControlClient.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/HTML/AutoplayPolicy.h>
+#include <LibWebCommon/WebView/Utilities.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/AuthenticatorManager.h>
 #include <LibWebView/BrowsingSession.h>
@@ -25,8 +36,204 @@
 #include <LibWebView/SearchEngine.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebUI/SettingsUI.h>
+#include <RustFFI.h>
+
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#else
+#    include <unistd.h>
+#endif
 
 namespace WebView {
+
+static Vector<WeakPtr<SettingsUI>> s_profile_settings_pages;
+static WeakPtr<SettingsUI> s_sync_page;
+static ByteString s_claimed_sync_id;
+
+struct SyncPreferenceRule {
+    StringView group;
+    StringView key;
+    StringView choices;
+};
+
+static constexpr SyncPreferenceRule s_sync_preference_rules[] {
+    { "appearance"sv, "showAllTabsButton"sv, {} },
+    { "appearance"sv, "showSidebarButton"sv, {} },
+    { "appearance"sv, "showHomeButton"sv, {} },
+    { "appearance"sv, "alwaysShowScrollbars"sv, {} },
+    { "appearance"sv, "showBookmarksBar"sv, "always|never|onHover|onNewTabPage"sv },
+    { "appearance"sv, "interfaceTheme"sv, "system|light|dark"sv },
+    { "appearance"sv, "websiteColorScheme"sv, "system|light|dark"sv },
+    { "appearance"sv, "colorTheme"sv, "neutral|harbor|glacier|lagoon|moss|saffron|copper|cherry|blossom|lavender"sv },
+    { "tabs"sv, "horizontalTabSize"sv, "small|medium|large"sv },
+    { "tabs"sv, "verticalTabsEnabled"sv, {} },
+    { "tabs"sv, "verticalTabsExpandOnHover"sv, {} },
+    { "tabs"sv, "verticalTabsPosition"sv, "left|right"sv },
+    { "tabs"sv, "everythingInSidebar"sv, {} },
+};
+
+static bool valid_sync_preferences(JsonValue const& value)
+{
+    if (!value.is_object() || value.as_object().size() != 2)
+        return false;
+    auto appearance = value.as_object().get_object("appearance"sv);
+    auto tabs = value.as_object().get_object("tabs"sv);
+    if (!appearance.has_value() || !tabs.has_value() || appearance->size() + tabs->size() != AK::array_size(s_sync_preference_rules))
+        return false;
+    for (auto const& rule : s_sync_preference_rules) {
+        auto field = value.as_object().get_object(rule.group)->get(rule.key);
+        if (!field.has_value())
+            return false;
+        if (rule.choices.is_empty()) {
+            if (!field->is_bool())
+                return false;
+        } else if (!field->is_string() || !rule.choices.split_view('|').contains_slow(field->as_string().bytes_as_string_view())) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static JsonValue sync_preferences(JsonValue const& settings)
+{
+    JsonObject result;
+    for (auto group : { "appearance"sv, "tabs"sv }) {
+        JsonObject fields;
+        for (auto const& rule : s_sync_preference_rules) {
+            if (rule.group == group)
+                fields.set(rule.key, settings.as_object().get_object(group)->get(rule.key).value());
+        }
+        result.set(group, move(fields));
+    }
+    return result;
+}
+
+static ErrorOr<void> write_sync_json_atomically(ByteString const& path, JsonValue const& value)
+{
+    auto directory = TRY(Core::Directory::create(LexicalPath { path }.parent(), Core::Directory::CreateDirectories::Yes));
+    auto temporary_path = ByteString::formatted("{}.{}", path, generate_random_uuid());
+    auto file = TRY(Core::File::open(temporary_path, Core::File::OpenMode::Write | Core::File::OpenMode::MustBeNew, 0600));
+    ScopeGuard cleanup = [&] { (void)FileSystem::remove(temporary_path, FileSystem::RecursionMode::Disallowed); };
+    TRY(file->write_until_depleted(value.serialized()));
+#if defined(AK_OS_WINDOWS)
+    if (!FlushFileBuffers(file->handle().native()))
+        return Error::from_windows_error();
+    file->close();
+    auto source_path = TRY(to_wide_string(temporary_path));
+    auto destination_path = TRY(to_wide_string(path));
+    auto source = Core::Handle::adopt(CreateFileW(source_path.data(), DELETE | SYNCHRONIZE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    if (!source.is_valid())
+        return Error::from_windows_error();
+    auto name_size = (destination_path.size() - 1) * sizeof(wchar_t);
+    Vector<u8> buffer;
+    TRY(buffer.try_resize(offsetof(FILE_RENAME_INFO, FileName) + name_size + sizeof(wchar_t)));
+    auto& rename = *reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());
+    rename.ReplaceIfExists = TRUE;
+    rename.RootDirectory = nullptr;
+    rename.FileNameLength = static_cast<DWORD>(name_size);
+    memcpy(rename.FileName, destination_path.data(), name_size + sizeof(wchar_t));
+    if (!SetFileInformationByHandle(source.native(), FileRenameInfo, &rename, static_cast<DWORD>(buffer.size())))
+        return Error::from_windows_error();
+#else
+    if (fsync(file->fd()) < 0)
+        return Error::from_errno(errno);
+    file->close();
+    TRY(Core::System::rename(temporary_path, path));
+    // A completed rename must be reflected in memory even if the directory flush fails.
+    if (fsync(directory.fd()) < 0)
+        warnln("Unable to flush preference directory: {}", Error::from_errno(errno));
+#endif
+    return {};
+}
+
+struct SyncSnapshot {
+    String id;
+    i64 time;
+    JsonValue values;
+};
+
+static constexpr size_t max_sync_snapshots = 10;
+static constexpr i64 sync_snapshot_lifetime_ms = 30LL * 24 * 60 * 60 * 1000;
+
+static ByteString sync_history_path()
+{
+    return LexicalPath::join(Application::profile().paths().config, "PreferenceSyncHistory.json"sv).string();
+}
+
+static JsonArray serialize_sync_history(Vector<SyncSnapshot> const& history)
+{
+    JsonArray entries;
+    for (auto const& snapshot : history) {
+        JsonObject entry;
+        entry.set("id"sv, snapshot.id);
+        entry.set("time"sv, snapshot.time);
+        entry.set("values"sv, snapshot.values);
+        entries.must_append(move(entry));
+    }
+    return entries;
+}
+
+static ErrorOr<void> save_sync_history(Vector<SyncSnapshot> const& history)
+{
+    JsonObject file;
+    file.set("version"sv, 2);
+    file.set("entries"sv, serialize_sync_history(history));
+    return write_sync_json_atomically(sync_history_path(), file);
+}
+
+static ErrorOr<Vector<SyncSnapshot>> read_sync_history()
+{
+    auto file = Core::File::open(sync_history_path(), Core::File::OpenMode::Read | Core::File::OpenMode::NoFollow);
+    if (file.is_error()) {
+        if (file.error().is_errno() && file.error().code() == ENOENT)
+            return Vector<SyncSnapshot> {};
+        return file.release_error();
+    }
+    auto status = TRY(file.value()->stat());
+    if (!S_ISREG(status.st_mode) || status.st_size > 65536)
+        return Error::from_string_literal("The local preference history is invalid");
+    auto json = TRY(JsonValue::from_string(TRY(file.value()->read_until_eof())));
+    file.value()->close();
+    if (!json.is_object())
+        return Error::from_string_literal("The local preference history is invalid");
+    auto version = json.as_object().get_integer<int>("version"sv);
+    if (version != 1 && version != 2)
+        return Error::from_string_literal("The local preference history is invalid");
+    auto entries = json.as_object().get_array("entries"sv);
+    if (!entries.has_value())
+        return Error::from_string_literal("The local preference history is invalid");
+    Vector<SyncSnapshot> history;
+    auto oldest = UnixDateTime::now().milliseconds_since_epoch() - sync_snapshot_lifetime_ms;
+    for (auto& entry : entries->values()) {
+        if (!entry.is_object())
+            return Error::from_string_literal("The local preference history is invalid");
+        auto id = entry.as_object().get_string("id"sv);
+        auto time = entry.as_object().get_integer<i64>("time"sv);
+        auto values = entry.as_object().get("values"sv);
+        if (!id.has_value() || id->is_empty() || id->bytes().size() > 128 || !time.has_value() || *time < 0
+            || *time > 9007199254740991LL || !values.has_value())
+            return Error::from_string_literal("The local preference history is invalid");
+        if (*version == 1) {
+            if (!values->is_object())
+                return Error::from_string_literal("The local preference history is invalid");
+            auto appearance = values->as_object().get_object("appearance"sv);
+            if (!appearance.has_value() || !appearance->get_bool("showMenuBar"sv).has_value())
+                return Error::from_string_literal("The local preference history is invalid");
+            appearance->remove("showMenuBar"sv);
+        }
+        if (!valid_sync_preferences(*values))
+            return Error::from_string_literal("The local preference history is invalid");
+        if (*time >= oldest)
+            history.append({ *id, *time, *values });
+    }
+    insertion_sort(history, [](auto const& a, auto const& b) { return a.time > b.time; });
+    if (history.size() > max_sync_snapshots)
+        history.shrink(max_sync_snapshots);
+    if (history.size() != entries->size())
+        TRY(save_sync_history(history));
+    return history;
+}
 
 static StringView config_variable_type_to_string(JsonValue::Type type)
 {
@@ -134,6 +341,26 @@ void SettingsUI::register_interfaces()
         });
         return;
     }
+
+    s_profile_settings_pages.remove_all_matching([](auto const& page) { return page.is_null(); });
+    s_profile_settings_pages.append(make_weak_ptr<SettingsUI>());
+    register_interface("loadProfiles"sv, [this](auto const& data) { load_profiles(data); });
+    register_interface("createProfile"sv, [this](auto const& data) { create_profile(data); });
+    register_interface("openProfile"sv, [this](auto const& data) { open_profile(data); });
+    register_interface("createProfileSync"sv, [this](auto const& data) { create_profile_sync(data); });
+    register_interface("deleteProfileSync"sv, [this](auto const& data) { delete_profile_sync(data); });
+    register_interface("claimSyncSession"sv, [this](auto const& data) { claim_sync_session(data); });
+    register_interface("nearbySync"sv, [this](auto const& data) { handle_nearby_sync(data); });
+    register_interface("releaseSyncSession"sv, [this](auto const&) {
+        close_nearby_sync();
+        if (s_sync_page.ptr() == this) {
+            s_sync_page = {};
+            s_claimed_sync_id = {};
+        }
+    });
+    register_interface("loadSyncHistory"sv, [this](auto const& data) { load_sync_history(data); });
+    register_interface("applySyncPreferences"sv, [this](auto const& data) { change_sync_preferences(data, false); });
+    register_interface("restoreSyncPreferences"sv, [this](auto const& data) { change_sync_preferences(data, true); });
 
     register_interface("loadCrashReportsWaiting"sv, [this](auto const&) {
         crash_reports_changed();
@@ -354,6 +581,338 @@ void SettingsUI::load_current_settings()
     async_send_message("loadSettings"sv, *m_current_settings);
 }
 
+void SettingsUI::send_profiles(JsonObject data)
+{
+    auto const& profile = Application::profile();
+    data.set("current"sv, profile.display_name());
+    data.set("temporary"sv, profile.is_temporary());
+
+    auto report_error = [&](Error const& error) {
+        if (!data.has("error"sv))
+            data.set("error"sv, MUST(String::formatted("{}", error)));
+    };
+
+    JsonArray names;
+    auto roots = Profile::standard_roots();
+    if (roots.is_error()) {
+        report_error(roots.error());
+    } else {
+        auto profiles = Profile::named_profiles(roots.value());
+        if (profiles.is_error())
+            report_error(profiles.error());
+        else
+            for (auto const& name : profiles.value())
+                names.must_append(name.view());
+    }
+    data.set("names"sv, move(names));
+
+    data.set("syncId"sv, JsonValue {});
+    auto id = profile.sync_id();
+    if (id.is_error())
+        report_error(id.error());
+    else if (id.value().has_value())
+        data.set("syncId"sv, id.value()->view());
+
+    async_send_message("profiles"sv, move(data));
+}
+
+void SettingsUI::broadcast_profiles_change()
+{
+    s_profile_settings_pages.remove_all_matching([](auto const& page) { return page.is_null(); });
+    for (auto const& page : s_profile_settings_pages) {
+        if (auto settings_ui = page.strong_ref(); settings_ui && settings_ui.ptr() != this && settings_ui->has_client())
+            settings_ui->send_profiles();
+    }
+}
+
+void SettingsUI::load_profiles(JsonValue const& data)
+{
+    JsonObject result;
+    if (!data.is_null())
+        result.set("error"sv, "Loading profiles does not accept arguments"sv);
+    send_profiles(move(result));
+}
+
+void SettingsUI::create_profile(JsonValue const& data)
+{
+    JsonObject result;
+    auto create = [&]() -> ErrorOr<void> {
+        if (!data.is_string())
+            return Error::from_string_literal("A profile name is required");
+        auto roots = TRY(Profile::standard_roots());
+        TRY(Profile::create_named(data.as_string(), roots));
+        return {};
+    }();
+    if (create.is_error()) {
+        result.set("error"sv, MUST(String::formatted("{}", create.error())));
+    } else {
+        result.set("created"sv, data.as_string());
+    }
+    send_profiles(move(result));
+    if (!create.is_error())
+        broadcast_profiles_change();
+}
+
+void SettingsUI::open_profile(JsonValue const& data)
+{
+    JsonObject result;
+    auto open = [&]() -> ErrorOr<void> {
+        if (!data.is_string() || !Profile::is_valid_name(data.as_string()))
+            return Error::from_string_literal("A valid profile name is required");
+        auto roots = TRY(Profile::standard_roots());
+        auto names = TRY(Profile::named_profiles(roots));
+        if (!names.contains_slow(data.as_string().to_byte_string()))
+            return Error::from_string_literal("The named profile does not exist");
+        auto paths = TRY(get_paths_for_helper_process("ladybird"sv));
+        Vector<ByteString> arguments { ByteString::formatted("--profile={}", data.as_string()) };
+        ErrorOr<Core::Process> process = Error::from_string_literal("Could not find the browser executable");
+        for (auto const& path : paths) {
+            process = Core::Process::spawn(path.view(), arguments);
+            if (!process.is_error())
+                return {};
+        }
+        return process.release_error();
+    }();
+    if (open.is_error())
+        result.set("error"sv, MUST(String::formatted("{}", open.error())));
+    else
+        result.set("opened"sv, data.as_string());
+    send_profiles(move(result));
+}
+
+void SettingsUI::create_profile_sync(JsonValue const& data)
+{
+    JsonObject result;
+    if (!data.is_null()) {
+        result.set("error"sv, "Creating profile sync does not accept arguments"sv);
+    } else if (auto create = Application::profile().create_sync(); create.is_error()) {
+        result.set("error"sv, MUST(String::formatted("{}", create.error())));
+    }
+    bool succeeded = !result.has("error"sv);
+    send_profiles(move(result));
+    if (succeeded)
+        broadcast_profiles_change();
+}
+
+void SettingsUI::delete_profile_sync(JsonValue const& data)
+{
+    JsonObject result;
+    if (!data.is_string()) {
+        result.set("error"sv, "The current sync ID is required"sv);
+    } else if (auto remove = Application::profile().delete_sync(data.as_string()); remove.is_error()) {
+        result.set("error"sv, MUST(String::formatted("{}", remove.error())));
+    }
+    bool succeeded = !result.has("error"sv);
+    if (succeeded)
+        stop_sync_sessions();
+    send_profiles(move(result));
+    if (succeeded)
+        broadcast_profiles_change();
+}
+
+void SettingsUI::claim_sync_session(JsonValue const& data)
+{
+    JsonObject result;
+    auto claim = [&]() -> ErrorOr<void> {
+        if (!data.is_string())
+            return Error::from_string_literal("The current sync ID is required");
+        auto id = TRY(Application::profile().sync_id());
+        if (!id.has_value() || id->view() != data.as_string())
+            return Error::from_string_literal("Profile sync is off or its ID changed");
+        if (auto previous = s_sync_page.strong_ref()) {
+            previous->close_nearby_sync();
+            if (previous.ptr() != this && previous->has_client())
+                previous->async_send_message("syncStopped"sv, JsonObject {});
+        }
+        s_sync_page = make_weak_ptr<SettingsUI>();
+        s_claimed_sync_id = *id;
+        return {};
+    }();
+    if (claim.is_error())
+        result.set("error"sv, MUST(String::formatted("{}", claim.error())));
+    async_send_message("syncClaimed"sv, move(result));
+}
+
+SettingsUI::~SettingsUI()
+{
+    close_nearby_sync();
+}
+
+void SettingsUI::close_nearby_sync(StringView reason)
+{
+    if (m_nearby_timer)
+        m_nearby_timer->stop();
+    m_nearby_timer = nullptr;
+    if (m_nearby_session)
+        FFI::nearby_free(exchange(m_nearby_session, nullptr));
+    m_nearby_connected = false;
+    if (!reason.is_empty() && has_client()) {
+        JsonObject event;
+        event.set("type"sv, "closed"sv);
+        event.set("reason"sv, reason);
+        async_send_message("nearbySyncEvent"sv, move(event));
+    }
+}
+
+void SettingsUI::handle_nearby_sync(JsonValue const& data)
+{
+    if (!data.is_object() || s_sync_page.ptr() != this)
+        return close_nearby_sync("Start a new search from the active profile."sv);
+
+    auto type = data.as_object().get_string("type"sv);
+    if (type == "start"sv) {
+        if (m_nearby_session || data.as_object().size() != 1)
+            return close_nearby_sync("Search already started. Try again."sv);
+        if (!Application::request_server_options().proxy_configuration.is_empty() || Application::web_content_options().proxy_autoconfig_url.has_value())
+            return close_nearby_sync("Nearby sync is unavailable while a proxy is configured."sv);
+        m_nearby_session = FFI::nearby_start();
+        if (!m_nearby_session)
+            return close_nearby_sync("Could not start local network discovery."sv);
+        m_nearby_timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(100), [weak_this = make_weak_ptr<SettingsUI>()] {
+            if (auto self = weak_this.strong_ref())
+                self->poll_nearby_sync();
+        });
+        m_nearby_timer->start();
+        return;
+    }
+
+    if (!m_nearby_session || !type.has_value() || !type->is_one_of("select"sv, "confirm"sv, "message"sv))
+        return close_nearby_sync("Start a new search to connect."sv);
+    auto command = data.serialized();
+    auto bytes = command.bytes();
+    if (bytes.size() > 16384 || !FFI::nearby_send(m_nearby_session, { bytes.data(), bytes.size() }))
+        close_nearby_sync("Connection ended. Search again to reconnect."sv);
+}
+
+void SettingsUI::poll_nearby_sync()
+{
+    if (!has_client() || s_sync_page.ptr() != this)
+        return close_nearby_sync();
+
+    // Limit work per tick so a busy peer cannot monopolize the browser event loop.
+    for (int i = 0; m_nearby_session && i < 16; ++i) {
+        JsonValue event;
+        if (!FFI::nearby_poll(m_nearby_session, &event, [](void* context, FFI::FfiBytes bytes) {
+                auto parsed = JsonValue::from_string(StringView { reinterpret_cast<char const*>(bytes.data), bytes.length });
+                if (!parsed.is_error())
+                    *static_cast<JsonValue*>(context) = parsed.release_value();
+            }))
+            return;
+        if (!event.is_object())
+            return close_nearby_sync("Invalid connection response."sv);
+        auto type = event.as_object().get_string("type"sv);
+        if (type == "closed"sv)
+            close_nearby_sync();
+        else if (type == "connected"sv)
+            m_nearby_connected = true;
+        async_send_message("nearbySyncEvent"sv, move(event));
+    }
+}
+
+void SettingsUI::stop_sync_sessions()
+{
+    if (auto active = s_sync_page.strong_ref())
+        active->close_nearby_sync();
+    s_sync_page = {};
+    s_claimed_sync_id = {};
+    s_profile_settings_pages.remove_all_matching([](auto const& page) { return page.is_null(); });
+    for (auto const& page : s_profile_settings_pages) {
+        if (auto settings_ui = page.strong_ref(); settings_ui && settings_ui->has_client())
+            settings_ui->async_send_message("syncStopped"sv, JsonObject {});
+    }
+}
+
+void SettingsUI::load_sync_history(JsonValue const& data)
+{
+    JsonObject result;
+    result.set("entries"sv, JsonArray {});
+    if (!data.is_null()) {
+        result.set("error"sv, "Loading preference history does not accept arguments"sv);
+    } else if (auto history = read_sync_history(); history.is_error()) {
+        result.set("error"sv, MUST(String::formatted("{}", history.error())));
+    } else {
+        result.set("entries"sv, serialize_sync_history(history.value()));
+    }
+    async_send_message("syncHistory"sv, move(result));
+}
+
+void SettingsUI::change_sync_preferences(JsonValue const& data, bool restore)
+{
+    JsonObject result;
+    auto change = [&]() -> ErrorOr<void> {
+        if (!data.is_object() || data.as_object().size() != (restore ? 2u : 3u))
+            return Error::from_string_literal("Invalid preference request");
+        auto expected = data.as_object().get("expected"sv);
+        if (!expected.has_value() || !valid_sync_preferences(*expected))
+            return Error::from_string_literal("Invalid expected preferences");
+
+        auto& settings = Application::settings();
+        if (settings.last_save_failed())
+            return Error::from_string_literal("Save your local settings successfully before syncing or restoring preferences.");
+        auto merged_settings = settings.serialize_json();
+        auto previous = sync_preferences(merged_settings);
+        if (!previous.equals(*expected))
+            return Error::from_string_literal("Your preferences changed. Review the latest values and try again.");
+
+        auto history = TRY(read_sync_history());
+        JsonValue values;
+        if (restore) {
+            auto id = data.as_object().get_string("id"sv);
+            if (!id.has_value())
+                return Error::from_string_literal("A history entry is required");
+            for (auto const& snapshot : history) {
+                if (snapshot.id == *id) {
+                    values = snapshot.values;
+                    break;
+                }
+            }
+            if (values.is_null())
+                return Error::from_string_literal("This history entry is no longer available");
+        } else {
+            if (m_nearby_session && !m_nearby_connected)
+                return Error::from_string_literal("Both devices must confirm the pairing number");
+            auto id = data.as_object().get_string("syncId"sv);
+            auto current_id = TRY(Application::profile().sync_id());
+            if (!id.has_value() || !current_id.has_value() || current_id->view() != *id
+                || s_sync_page.ptr() != this || s_claimed_sync_id.view() != *id)
+                return Error::from_string_literal("This page no longer owns an active sync session");
+            auto requested_values = data.as_object().get("values"sv);
+            if (!requested_values.has_value() || !valid_sync_preferences(*requested_values))
+                return Error::from_string_literal("Invalid incoming preferences");
+            values = *requested_values;
+        }
+
+        if (restore)
+            stop_sync_sessions();
+        if (previous.equals(values))
+            return {};
+
+        auto undo_id = generate_random_uuid();
+        history.prepend({ undo_id, UnixDateTime::now().milliseconds_since_epoch(), previous });
+        if (history.size() > max_sync_snapshots)
+            history.shrink(max_sync_snapshots);
+        TRY(save_sync_history(history));
+
+        for (auto const& rule : s_sync_preference_rules)
+            merged_settings.as_object().get_object(rule.group)->set(rule.key, values.as_object().get_object(rule.group)->get(rule.key).value());
+        auto path = LexicalPath::join(Application::profile().paths().config, "Settings.json"sv).string();
+        TRY(write_sync_json_atomically(path, merged_settings));
+        settings.replace_with_json(merged_settings, Settings::PersistChange::No);
+        if (settings.on_persist)
+            settings.on_persist(merged_settings);
+        result.set("undoId"sv, undo_id);
+        return {};
+    }();
+    if (change.is_error())
+        result.set("error"sv, MUST(String::formatted("{}", change.error())));
+    async_send_message("syncResult"sv, move(result));
+    s_profile_settings_pages.remove_all_matching([](auto const& page) { return page.is_null(); });
+    for (auto const& page : s_profile_settings_pages) {
+        if (auto settings_ui = page.strong_ref(); settings_ui && settings_ui->has_client())
+            settings_ui->load_sync_history(JsonValue {});
+    }
+}
+
 void SettingsUI::broadcast_settings_change()
 {
     if (!m_current_settings.has_value() || m_settings_change_scheduled)
@@ -412,8 +971,8 @@ void SettingsUI::make_default_browser(JsonValue const&)
         }
 
         auto failure = result.system_message.has_value()
-            ? MUST(String::formatted("Could not make Ladybird the default browser. The system reported: {}", *result.system_message))
-            : "Could not make Ladybird the default browser. Choose it in your system settings instead."_string;
+            ? MUST(String::formatted("Could not set the default browser. The system reported: {}", *result.system_message))
+            : "Could not set the default browser. Choose it in your system settings instead."_string;
         self->async_send_message("defaultBrowserResult"sv, move(failure));
     });
 }

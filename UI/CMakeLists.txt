@@ -1,5 +1,9 @@
 include(cmake/ResourceFiles.cmake)
 
+set(SEVEN_DISPLAY_NAME "Shichigatsu")
+set(SEVEN_CJK_DISPLAY_NAME "しちがつ")
+set(SEVEN_BUNDLE_LANGUAGES en ja ko zh-Hans zh-Hant)
+
 if (APPLE)
     ladybird_generate_entitlements(ladybird LADYBIRD_ENTITLEMENTS_FILE
         ENTITLEMENTS
@@ -71,6 +75,21 @@ function(create_ladybird_bundle target_name)
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${info_plist}" "${bundle_dir}/Contents/Info.plist"
             VERBATIM
         )
+        foreach(language IN LISTS SEVEN_BUNDLE_LANGUAGES)
+            if(language STREQUAL "en")
+                set(display_name "${SEVEN_DISPLAY_NAME}")
+            else()
+                set(display_name "${SEVEN_CJK_DISPLAY_NAME}")
+            endif()
+            set(strings "${CMAKE_CURRENT_BINARY_DIR}/${language}.lproj/InfoPlist.strings")
+            configure_file("${LADYBIRD_SOURCE_DIR}/UI/InfoPlist.strings.in" "${strings}" @ONLY)
+            set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${strings}")
+            add_custom_command(TARGET ${target_name} POST_BUILD
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${bundle_dir}/Contents/Resources/${language}.lproj"
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${strings}" "${bundle_dir}/Contents/Resources/${language}.lproj/InfoPlist.strings"
+                VERBATIM
+            )
+        endforeach()
 
         # The bundle's icon is made after linking, so a changed icon relinks the target.
         set(app_icon_images)

@@ -2448,8 +2448,11 @@ dependencies = [
  "libhttp_rust",
  "liburl_rust",
  "libwebcommon_rust",
+ "rcgen",
  "rustc-demangle",
+ "rustls",
  "serde_json",
+ "socket2 0.6.5",
 ]
 
 [[package]]

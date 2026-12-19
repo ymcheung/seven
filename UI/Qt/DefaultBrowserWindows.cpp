@@ -9,6 +9,7 @@
 #include <AK/ScopeGuard.h>
 #include <AK/Utf16View.h>
 #include <LibCore/System.h>
+#include <UI/Qt/BrowserDisplayName.h>
 #include <UI/Qt/DefaultBrowserWindows.h>
 
 #include <AK/Windows.h>
@@ -139,24 +140,25 @@ static ErrorOr<void> set_value_for_current_user(StringView key, StringView name,
 
 static ErrorOr<void> register_for_current_user(StringView executable_path)
 {
+    auto display_name = ak_string_from_qstring(browser_display_name());
     auto icon = ByteString::formatted("{},0", executable_path);
     auto command_that_opens_links = ByteString::formatted("\"{}\" -- \"%1\"", executable_path);
     auto command_that_opens_browser = ByteString::formatted("\"{}\"", executable_path);
 
     auto prog_id = prog_id_key();
-    TRY(set_value_for_current_user(prog_id, {}, ByteString::formatted("{} HTML Document", application_name)));
+    TRY(set_value_for_current_user(prog_id, {}, ByteString::formatted("{} HTML Document", display_name)));
     TRY(set_value_for_current_user(ByteString::formatted("{}\\DefaultIcon", prog_id), {}, icon));
     TRY(set_value_for_current_user(ByteString::formatted("{}\\shell\\open\\command", prog_id), {}, command_that_opens_links));
     for (auto extension : file_extensions)
         TRY(set_value_for_current_user(ByteString::formatted("Software\\Classes\\{}\\OpenWithProgids", extension), prog_id_name, {}));
 
     auto client = start_menu_internet_key();
-    TRY(set_value_for_current_user(client, {}, application_name));
+    TRY(set_value_for_current_user(client, {}, display_name));
     TRY(set_value_for_current_user(ByteString::formatted("{}\\DefaultIcon", client), {}, icon));
     TRY(set_value_for_current_user(ByteString::formatted("{}\\shell\\open\\command", client), {}, command_that_opens_browser));
 
     auto capabilities = capabilities_key();
-    TRY(set_value_for_current_user(capabilities, "ApplicationName"sv, application_name));
+    TRY(set_value_for_current_user(capabilities, "ApplicationName"sv, display_name));
     TRY(set_value_for_current_user(capabilities, "ApplicationDescription"sv, application_description));
     TRY(set_value_for_current_user(capabilities, "ApplicationIcon"sv, icon));
     for (auto scheme : url_schemes)

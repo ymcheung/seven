@@ -6,11 +6,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibCore/BrowserVersion.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebUI.h>
+#include <UI/Qt/BrowserDisplayName.h>
 #include <UI/Qt/JavaScriptDialog.h>
 #include <UI/Qt/PageDialogs.h>
 #include <UI/Qt/Popover.h>
@@ -270,7 +270,7 @@ void PageDialogs::connect_pickers()
 
         auto& dialog = *m_color_picker_dialog;
         dialog.setAttribute(Qt::WA_DeleteOnClose);
-        dialog.setWindowTitle(BROWSER_NAME);
+        dialog.setWindowTitle(browser_display_name());
         dialog.setOption(QColorDialog::ShowAlphaChannel, false);
         QObject::connect(&dialog, &QColorDialog::currentColorChanged, this, [this](QColor const& color) {
             m_view.color_picker_update(Color(color.red(), color.green(), color.blue()), Web::HTML::ColorPickerUpdateState::Update);
@@ -332,7 +332,7 @@ void PageDialogs::connect_pickers()
                                                     : QStringLiteral("HH:mm");
         auto* dialog = new QDialog(&m_view);
         m_date_picker_dialog = dialog;
-        dialog->setWindowTitle(BROWSER_NAME);
+        dialog->setWindowTitle(browser_display_name());
         auto* layout = new QVBoxLayout(dialog);
 
         QCalendarWidget* calendar = nullptr;
