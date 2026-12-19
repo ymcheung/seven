@@ -7,6 +7,7 @@
 #include <AK/InsertionSort.h>
 #include <AK/JsonArray.h>
 #include <AK/LexicalPath.h>
+#include <AK/NeverDestroyed.h>
 #include <AK/Platform.h>
 #include <AK/Random.h>
 #include <AK/ScopeGuard.h>
@@ -46,9 +47,9 @@
 
 namespace WebView {
 
-static Vector<WeakPtr<SettingsUI>> s_profile_settings_pages;
-static WeakPtr<SettingsUI> s_sync_page;
-static ByteString s_claimed_sync_id;
+static NeverDestroyed<Vector<WeakPtr<SettingsUI>>> s_profile_settings_pages;
+static NeverDestroyed<WeakPtr<SettingsUI>> s_sync_page;
+static NeverDestroyed<ByteString> s_claimed_sync_id;
 
 struct SyncPreferenceRule {
     StringView group;
@@ -342,8 +343,8 @@ void SettingsUI::register_interfaces()
         return;
     }
 
-    s_profile_settings_pages.remove_all_matching([](auto const& page) { return page.is_null(); });
-    s_profile_settings_pages.append(make_weak_ptr<SettingsUI>());
+    s_profile_settings_pages->remove_all_matching([](auto const& page) { return page.is_null(); });
+    s_profile_settings_pages->append(make_weak_ptr<SettingsUI>());
     register_interface("loadProfiles"sv, [this](auto const& data) { load_profiles(data); });
     register_interface("createProfile"sv, [this](auto const& data) { create_profile(data); });
     register_interface("openProfile"sv, [this](auto const& data) { open_profile(data); });
@@ -353,9 +354,9 @@ void SettingsUI::register_interfaces()
     register_interface("nearbySync"sv, [this](auto const& data) { handle_nearby_sync(data); });
     register_interface("releaseSyncSession"sv, [this](auto const&) {
         close_nearby_sync();
-        if (s_sync_page.ptr() == this) {
-            s_sync_page = {};
-            s_claimed_sync_id = {};
+        if (s_sync_page->ptr() == this) {
+            *s_sync_page = {};
+            *s_claimed_sync_id = {};
         }
     });
     register_interface("loadSyncHistory"sv, [this](auto const& data) { load_sync_history(data); });
@@ -618,8 +619,8 @@ void SettingsUI::send_profiles(JsonObject data)
 
 void SettingsUI::broadcast_profiles_change()
 {
-    s_profile_settings_pages.remove_all_matching([](auto const& page) { return page.is_null(); });
-    for (auto const& page : s_profile_settings_pages) {
+    s_profile_settings_pages->remove_all_matching([](auto const& page) { return page.is_null(); });
+    for (auto const& page : *s_profile_settings_pages) {
         if (auto settings_ui = page.strong_ref(); settings_ui && settings_ui.ptr() != this && settings_ui->has_client())
             settings_ui->send_profiles();
     }
@@ -719,13 +720,13 @@ void SettingsUI::claim_sync_session(JsonValue const& data)
         auto id = TRY(Application::profile().sync_id());
         if (!id.has_value() || id->view() != data.as_string())
             return Error::from_string_literal("Profile sync is off or its ID changed");
-        if (auto previous = s_sync_page.strong_ref()) {
+        if (auto previous = s_sync_page->strong_ref()) {
             previous->close_nearby_sync();
             if (previous.ptr() != this && previous->has_client())
                 previous->async_send_message("syncStopped"sv, JsonObject {});
         }
-        s_sync_page = make_weak_ptr<SettingsUI>();
-        s_claimed_sync_id = *id;
+        *s_sync_page = make_weak_ptr<SettingsUI>();
+        *s_claimed_sync_id = *id;
         return {};
     }();
     if (claim.is_error())
@@ -756,7 +757,7 @@ void SettingsUI::close_nearby_sync(StringView reason)
 
 void SettingsUI::handle_nearby_sync(JsonValue const& data)
 {
-    if (!data.is_object() || s_sync_page.ptr() != this)
+    if (!data.is_object() || s_sync_page->ptr() != this)
         return close_nearby_sync("Start a new search from the active profile."sv);
 
     auto type = data.as_object().get_string("type"sv);
@@ -786,7 +787,7 @@ void SettingsUI::handle_nearby_sync(JsonValue const& data)
 
 void SettingsUI::poll_nearby_sync()
 {
-    if (!has_client() || s_sync_page.ptr() != this)
+    if (!has_client() || s_sync_page->ptr() != this)
         return close_nearby_sync();
 
     // Limit work per tick so a busy peer cannot monopolize the browser event loop.
@@ -811,12 +812,12 @@ void SettingsUI::poll_nearby_sync()
 
 void SettingsUI::stop_sync_sessions()
 {
-    if (auto active = s_sync_page.strong_ref())
+    if (auto active = s_sync_page->strong_ref())
         active->close_nearby_sync();
-    s_sync_page = {};
-    s_claimed_sync_id = {};
-    s_profile_settings_pages.remove_all_matching([](auto const& page) { return page.is_null(); });
-    for (auto const& page : s_profile_settings_pages) {
+    *s_sync_page = {};
+    *s_claimed_sync_id = {};
+    s_profile_settings_pages->remove_all_matching([](auto const& page) { return page.is_null(); });
+    for (auto const& page : *s_profile_settings_pages) {
         if (auto settings_ui = page.strong_ref(); settings_ui && settings_ui->has_client())
             settings_ui->async_send_message("syncStopped"sv, JsonObject {});
     }
@@ -874,7 +875,7 @@ void SettingsUI::change_sync_preferences(JsonValue const& data, bool restore)
             auto id = data.as_object().get_string("syncId"sv);
             auto current_id = TRY(Application::profile().sync_id());
             if (!id.has_value() || !current_id.has_value() || current_id->view() != *id
-                || s_sync_page.ptr() != this || s_claimed_sync_id.view() != *id)
+                || s_sync_page->ptr() != this || s_claimed_sync_id->view() != *id)
                 return Error::from_string_literal("This page no longer owns an active sync session");
             auto requested_values = data.as_object().get("values"sv);
             if (!requested_values.has_value() || !valid_sync_preferences(*requested_values))
@@ -906,8 +907,8 @@ void SettingsUI::change_sync_preferences(JsonValue const& data, bool restore)
     if (change.is_error())
         result.set("error"sv, MUST(String::formatted("{}", change.error())));
     async_send_message("syncResult"sv, move(result));
-    s_profile_settings_pages.remove_all_matching([](auto const& page) { return page.is_null(); });
-    for (auto const& page : s_profile_settings_pages) {
+    s_profile_settings_pages->remove_all_matching([](auto const& page) { return page.is_null(); });
+    for (auto const& page : *s_profile_settings_pages) {
         if (auto settings_ui = page.strong_ref(); settings_ui && settings_ui->has_client())
             settings_ui->load_sync_history(JsonValue {});
     }
