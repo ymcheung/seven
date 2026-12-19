@@ -244,6 +244,10 @@ import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libwebview_rust FEATU
 # The crate calls OpenSSL through libcrypto_rust, which leaves linking it to its users.
 target_link_libraries(libwebview_rust INTERFACE OpenSSL::Crypto)
 target_link_libraries(LibWebView PRIVATE libwebview_rust)
+if (WIN32)
+    # The ring backend uses BCryptGenRandom for session keys.
+    target_link_libraries(LibWebView PRIVATE bcrypt)
+endif()
 if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
     # NB: The crate is an implementation detail of this library. Keep its symbols, including its copy of the Rust
     #     standard library, out of the dynamic symbol table, as ELF symbol interposition would otherwise let the other
@@ -257,6 +261,7 @@ set_property(SOURCE Authenticator.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebvi
 set_property(SOURCE AuthenticatorManager.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE HybridSession.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE SecurityKey.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
+set_property(SOURCE WebUI/SettingsUI.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 if (LINUX)
     set_property(SOURCE PlatformAuthenticatorBackendLinux.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 endif()

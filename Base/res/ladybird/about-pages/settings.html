@@ -967,17 +967,20 @@
                 font-weight: 600;
             }
 
-            #sync-history-list > * {
+            #sync-history-list > *,
+            #peer-devices > * {
                 flex-wrap: wrap;
             }
 
-            #sync-history-list > * > span {
+            #sync-history-list > * > span,
+            #peer-devices > * > span {
                 flex: 1 1 200px;
                 min-width: 0;
                 overflow-wrap: anywhere;
             }
 
-            #sync-history-list button {
+            #sync-history-list button,
+            #peer-devices button {
                 flex-shrink: 0;
             }
 
@@ -1014,13 +1017,36 @@
                 flex-wrap: wrap;
             }
 
-            .peer-code {
-                margin-top: 12px;
+            #peer-devices:empty {
+                display: none;
             }
 
-            .peer-code textarea {
+            #peer-verification {
+                margin-top: 16px;
+                padding: 16px;
+                border: 1px solid var(--separator-soft);
+                border-radius: 12px;
+            }
+
+            #peer-verification p {
+                margin-top: 0;
+            }
+
+            #peer-code {
                 display: block;
-                margin-top: 6px;
+                width: fit-content;
+                max-width: 100%;
+                margin: 12px 0;
+                font-size: clamp(24px, 6vw, 36px);
+                font-weight: 600;
+                font-variant-numeric: tabular-nums;
+                letter-spacing: 0.25em;
+                white-space: nowrap;
+            }
+
+            #peer-name,
+            #peer-remote-name {
+                overflow-wrap: anywhere;
             }
 
             #profiles-error {
@@ -1093,7 +1119,7 @@
 
         <main class="settings-content">
             <p id="save-failed-note" class="save-failed-note" role="alert" hidden>
-                Ladybird couldn’t save your settings, so changes last only until you quit.
+                @browser-name@ couldn’t save your settings, so changes last only until you quit.
             </p>
             <p id="search-empty" class="search-empty" hidden>No settings match this search.</p>
             <div class="tab-panel active" id="tab-appearance" data-title="Appearance">
@@ -1454,10 +1480,10 @@
                     <div class="card-body">
                         <div class="card-group inline-container control-row">
                             <label for="passkeys-show">
-                                Passkeys in Ladybird
+                                Passkeys in @browser-name@
                                 <p id="passkeys-description" class="description">
-                                    Ladybird keeps the passkeys that you create with it on this device. Passkeys on a
-                                    security key are not listed here.
+                                    @browser-name@ keeps the passkeys that you create with it on this device. Passkeys
+                                    on a security key are not listed here.
                                 </p>
                             </label>
                             <button id="passkeys-show" class="secondary-button">Show…</button>
@@ -1468,9 +1494,9 @@
 
                 <h3 class="card-title">Automatic connections</h3>
                 <p class="description">
-                    Services are automatic connections Ladybird makes for browser features in the background. These
-                    controls do not affect normal browsing or actions you explicitly request, such as updating filter
-                    lists.
+                    Services are automatic connections @browser-name@ makes for browser features in the background.
+                    These controls do not affect normal browsing or actions you explicitly request, such as updating
+                    filter lists.
                 </p>
 
                 <div class="card card-body">
@@ -1494,8 +1520,8 @@
                         <label for="update-checks">
                             Update checks
                             <p id="update-checks-description" class="description">
-                                Ladybird tells you when a newer version is available. Shares your version and system
-                                type, without an identifier.
+                                @browser-name@ tells you when a newer version is available. Shares your version and
+                                system type, without an identifier.
                             </p>
                         </label>
                         <input id="update-checks" type="checkbox" switch />
@@ -1724,35 +1750,59 @@
                         </div>
                         <div id="profile-peer" class="card-group" hidden>
                             <div class="peer-summary description" aria-label="Sync on this machine">
-                                <span>This machine</span>
+                                <span>This device: <span id="peer-name">Not discoverable</span></span>
                                 <span>Connected devices: <span id="peer-count">0</span></span>
                                 <span>Last synced this session: <span id="peer-last-sync">Never</span></span>
                             </div>
                             <p id="peer-help" class="description">
-                                Share codes only with a trusted device on your local network. Codes contain network
-                                addresses and expire after five minutes.
+                                Choose Find devices on both devices on the same local network. A temporary name
+                                identifies each device during the search.
                             </p>
                             <p id="peer-direction" class="description">
-                                The joining device previews incoming preferences before accepting them. Then changes
-                                sync both ways. Pause freezes sync on both devices until resumed. Disconnect ends this
-                                session; closing Settings also disconnects.
+                                Choose the device that should receive your settings first. It can review the changes
+                                before two-way sync starts.
                             </p>
-                            <div id="peer-input-group" class="peer-code">
-                                <label for="peer-input">Paste the other device's invite or reply</label>
-                                <textarea
-                                    id="peer-input"
-                                    rows="3"
-                                    maxlength="65536"
-                                    spellcheck="false"
-                                    aria-describedby="peer-help peer-direction"
-                                ></textarea>
-                            </div>
-                            <div class="button-container">
-                                <button id="invite-peer" class="secondary-button" type="button">Create invite</button>
-                                <button id="join-peer" class="secondary-button" type="button">Join from invite</button>
-                                <button id="connect-peer" class="primary-button" type="button" hidden>
-                                    Connect with reply
+                            <div
+                                id="peer-devices"
+                                class="boxed-list"
+                                role="list"
+                                aria-label="Nearby devices"
+                                hidden
+                            ></div>
+                            <p id="peer-empty" class="description" hidden>
+                                No devices found yet. Keep both Settings pages open on the same local network.
+                            </p>
+                            <section
+                                id="peer-verification"
+                                aria-labelledby="peer-verification-title"
+                                tabindex="-1"
+                                hidden
+                            >
+                                <p id="peer-verification-title">Pair with <strong id="peer-remote-name"></strong></p>
+                                <p id="peer-code-help" class="description">
+                                    Compare these digits on both screens. If they differ, choose Cancel. Preferences
+                                    stay on each device until both confirm.
+                                </p>
+                                <output
+                                    id="peer-code"
+                                    aria-label="Six-digit pairing number"
+                                    aria-describedby="peer-code-help"
+                                ></output>
+                                <button id="confirm-peer" class="primary-button" type="button" disabled>
+                                    Numbers match
                                 </button>
+                            </section>
+                            <div class="button-container">
+                                <button
+                                    id="find-peers"
+                                    class="primary-button"
+                                    type="button"
+                                    aria-describedby="peer-help peer-direction"
+                                    disabled
+                                >
+                                    Find devices
+                                </button>
+                                <button id="cancel-peer" class="secondary-button" type="button" hidden>Cancel</button>
                                 <button id="disconnect-peer" class="secondary-button" type="button" hidden>
                                     Disconnect
                                 </button>
@@ -1762,16 +1812,6 @@
                                 <button id="resume-peer" class="secondary-button" type="button" hidden>
                                     Resume sync
                                 </button>
-                            </div>
-                            <div id="peer-output-group" class="peer-code" hidden>
-                                <label for="peer-output">Copy this code to the other device</label>
-                                <textarea
-                                    id="peer-output"
-                                    rows="3"
-                                    readonly
-                                    spellcheck="false"
-                                    aria-describedby="peer-status"
-                                ></textarea>
                             </div>
                             <p id="peer-status" class="description" role="status" aria-live="polite">
                                 No device connected.

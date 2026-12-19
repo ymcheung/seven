@@ -36,6 +36,7 @@
 #include <LibWebView/SearchEngine.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebUI/SettingsUI.h>
+#include <RustFFI.h>
 
 #if defined(AK_OS_WINDOWS)
 #    include <AK/Windows.h>
@@ -349,7 +350,9 @@ void SettingsUI::register_interfaces()
     register_interface("createProfileSync"sv, [this](auto const& data) { create_profile_sync(data); });
     register_interface("deleteProfileSync"sv, [this](auto const& data) { delete_profile_sync(data); });
     register_interface("claimSyncSession"sv, [this](auto const& data) { claim_sync_session(data); });
+    register_interface("nearbySync"sv, [this](auto const& data) { handle_nearby_sync(data); });
     register_interface("releaseSyncSession"sv, [this](auto const&) {
+        close_nearby_sync();
         if (s_sync_page.ptr() == this) {
             s_sync_page = {};
             s_claimed_sync_id = {};
@@ -662,7 +665,7 @@ void SettingsUI::open_profile(JsonValue const& data)
             return Error::from_string_literal("The named profile does not exist");
         auto paths = TRY(get_paths_for_helper_process("ladybird"sv));
         Vector<ByteString> arguments { ByteString::formatted("--profile={}", data.as_string()) };
-        ErrorOr<Core::Process> process = Error::from_string_literal("Could not find the Ladybird executable");
+        ErrorOr<Core::Process> process = Error::from_string_literal("Could not find the browser executable");
         for (auto const& path : paths) {
             process = Core::Process::spawn(path.view(), arguments);
             if (!process.is_error())
@@ -716,8 +719,11 @@ void SettingsUI::claim_sync_session(JsonValue const& data)
         auto id = TRY(Application::profile().sync_id());
         if (!id.has_value() || id->view() != data.as_string())
             return Error::from_string_literal("Profile sync is off or its ID changed");
-        if (auto previous = s_sync_page.strong_ref(); previous && previous.ptr() != this && previous->has_client())
-            previous->async_send_message("syncStopped"sv, JsonObject {});
+        if (auto previous = s_sync_page.strong_ref()) {
+            previous->close_nearby_sync();
+            if (previous.ptr() != this && previous->has_client())
+                previous->async_send_message("syncStopped"sv, JsonObject {});
+        }
         s_sync_page = make_weak_ptr<SettingsUI>();
         s_claimed_sync_id = *id;
         return {};
@@ -727,8 +733,86 @@ void SettingsUI::claim_sync_session(JsonValue const& data)
     async_send_message("syncClaimed"sv, move(result));
 }
 
+SettingsUI::~SettingsUI()
+{
+    close_nearby_sync();
+}
+
+void SettingsUI::close_nearby_sync(StringView reason)
+{
+    if (m_nearby_timer)
+        m_nearby_timer->stop();
+    m_nearby_timer = nullptr;
+    if (m_nearby_session)
+        FFI::nearby_free(exchange(m_nearby_session, nullptr));
+    m_nearby_connected = false;
+    if (!reason.is_empty() && has_client()) {
+        JsonObject event;
+        event.set("type"sv, "closed"sv);
+        event.set("reason"sv, reason);
+        async_send_message("nearbySyncEvent"sv, move(event));
+    }
+}
+
+void SettingsUI::handle_nearby_sync(JsonValue const& data)
+{
+    if (!data.is_object() || s_sync_page.ptr() != this)
+        return close_nearby_sync("Start a new search from the active profile."sv);
+
+    auto type = data.as_object().get_string("type"sv);
+    if (type == "start"sv) {
+        if (m_nearby_session || data.as_object().size() != 1)
+            return close_nearby_sync("Search already started. Try again."sv);
+        if (!Application::request_server_options().proxy_configuration.is_empty() || Application::web_content_options().proxy_autoconfig_url.has_value())
+            return close_nearby_sync("Nearby sync is unavailable while a proxy is configured."sv);
+        m_nearby_session = FFI::nearby_start();
+        if (!m_nearby_session)
+            return close_nearby_sync("Could not start local network discovery."sv);
+        m_nearby_timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(100), [weak_this = make_weak_ptr<SettingsUI>()] {
+            if (auto self = weak_this.strong_ref())
+                self->poll_nearby_sync();
+        });
+        m_nearby_timer->start();
+        return;
+    }
+
+    if (!m_nearby_session || !type.has_value() || !type->is_one_of("select"sv, "confirm"sv, "message"sv))
+        return close_nearby_sync("Start a new search to connect."sv);
+    auto command = data.serialized();
+    auto bytes = command.bytes();
+    if (bytes.size() > 16384 || !FFI::nearby_send(m_nearby_session, { bytes.data(), bytes.size() }))
+        close_nearby_sync("Connection ended. Search again to reconnect."sv);
+}
+
+void SettingsUI::poll_nearby_sync()
+{
+    if (!has_client() || s_sync_page.ptr() != this)
+        return close_nearby_sync();
+
+    // Limit work per tick so a busy peer cannot monopolize the browser event loop.
+    for (int i = 0; m_nearby_session && i < 16; ++i) {
+        JsonValue event;
+        if (!FFI::nearby_poll(m_nearby_session, &event, [](void* context, FFI::FfiBytes bytes) {
+                auto parsed = JsonValue::from_string(StringView { reinterpret_cast<char const*>(bytes.data), bytes.length });
+                if (!parsed.is_error())
+                    *static_cast<JsonValue*>(context) = parsed.release_value();
+            }))
+            return;
+        if (!event.is_object())
+            return close_nearby_sync("Invalid connection response."sv);
+        auto type = event.as_object().get_string("type"sv);
+        if (type == "closed"sv)
+            close_nearby_sync();
+        else if (type == "connected"sv)
+            m_nearby_connected = true;
+        async_send_message("nearbySyncEvent"sv, move(event));
+    }
+}
+
 void SettingsUI::stop_sync_sessions()
 {
+    if (auto active = s_sync_page.strong_ref())
+        active->close_nearby_sync();
     s_sync_page = {};
     s_claimed_sync_id = {};
     s_profile_settings_pages.remove_all_matching([](auto const& page) { return page.is_null(); });
@@ -785,6 +869,8 @@ void SettingsUI::change_sync_preferences(JsonValue const& data, bool restore)
             if (values.is_null())
                 return Error::from_string_literal("This history entry is no longer available");
         } else {
+            if (m_nearby_session && !m_nearby_connected)
+                return Error::from_string_literal("Both devices must confirm the pairing number");
             auto id = data.as_object().get_string("syncId"sv);
             auto current_id = TRY(Application::profile().sync_id());
             if (!id.has_value() || !current_id.has_value() || current_id->view() != *id
@@ -885,8 +971,8 @@ void SettingsUI::make_default_browser(JsonValue const&)
         }
 
         auto failure = result.system_message.has_value()
-            ? MUST(String::formatted("Could not make Ladybird the default browser. The system reported: {}", *result.system_message))
-            : "Could not make Ladybird the default browser. Choose it in your system settings instead."_string;
+            ? MUST(String::formatted("Could not set the default browser. The system reported: {}", *result.system_message))
+            : "Could not set the default browser. Choose it in your system settings instead."_string;
         self->async_send_message("defaultBrowserResult"sv, move(failure));
     });
 }

@@ -74,7 +74,7 @@ def wait_for(script, condition, *args):
         if value:
             return value
         time.sleep(0.1)
-    raise AssertionError((condition, script("return document.querySelector('#tab-profiles')?.innerText")))
+    raise AssertionError(f"Timed out waiting for {condition}")
 
 
 def click(script, selector, index=0):
@@ -289,39 +289,136 @@ def check_recovery_limits(binary, root):
     print("PASS: recovery limits, v1 migration and corrupt history preserve portable preferences and the local menu bar")
 
 
-def set_peer_input(script, value, repeat=1):
+def observe_peer_transport(script):
     script(
         """
-            const input = document.querySelector('#peer-input');
-            input.value = arguments[0].repeat(arguments[1]);
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-        """,
-        value,
-        repeat,
+            const observed = window.nearbyTest = { outgoing: 0, incoming: 0, name: null, match: null };
+            const send = ladybird.sendMessage.bind(ladybird);
+            ladybird.sendMessage = (name, data) => {
+                if (name === 'nearbySync') {
+                    if (data?.type === 'start') {
+                        observed.name = null;
+                        observed.match = null;
+                    }
+                    if (data?.type === 'message') ++observed.outgoing;
+                }
+                return send(name, data);
+            };
+            document.addEventListener('WebUIMessage', ({ detail }) => {
+                if (detail.name !== 'nearbySyncEvent') return;
+                if (detail.data.type === 'devices') observed.name = detail.data.name;
+                if (detail.data.type === 'match') observed.match = detail.data.name;
+                if (detail.data.type === 'message') ++observed.incoming;
+            });
+        """
     )
 
 
-def pair(first, second, *, check_legacy=False):
-    def exchange(sender, receiver, reject_legacy=False):
-        message = wait_for(sender, "document.querySelector('#peer-output').value")
-        signal = json.loads(message)
-        assert signal["protocol"] == "seven-settings-3", "Unexpected pairing protocol"
-        if reject_legacy:
-            before = preferences(receiver)
-            signal["protocol"] = "seven-settings-2"
-            set_peer_input(receiver, json.dumps(signal))
-            click(receiver, "#join-peer")
-            wait_for(receiver, "document.querySelector('#peer-status').textContent.includes('same version')")
-            assert receiver("return document.querySelector('#disconnect-peer').hidden && !document.querySelector('#peer-output').value")
-            peer_count(receiver, 0)
-            assert preferences(receiver) == before
-        set_peer_input(receiver, message)
+def unconfirmed_peer_state(script):
+    return {
+        "preferences": preferences(script),
+        "history": history(script),
+        "messages": script("return [window.nearbyTest.outgoing, window.nearbyTest.incoming]"),
+    }
 
-    click(first, "#invite-peer")
-    exchange(first, second, check_legacy)
-    click(second, "#join-peer")
-    exchange(second, first)
-    click(first, "#connect-peer")
+
+def confirm_peer(script, expected_name):
+    wait_for(script, "document.querySelector('#confirm-peer').getClientRects().length"
+             " && !document.querySelector('#confirm-peer').disabled")
+    assert script(
+        """
+            if (window.nearbyTest.match !== arguments[0]
+                || document.querySelector('#peer-remote-name').textContent !== arguments[0]) return false;
+            document.querySelector('#confirm-peer').click();
+            return true;
+        """,
+        expected_name,
+    ), "Unexpected pairing device; no confirmation was sent"
+
+
+def pair(first, second, *, confirmations=2):
+    before = [unconfirmed_peer_state(script) for script in (first, second)]
+    for script in (first, second):
+        click(script, "#find-peers")
+    names = [wait_for(script, "window.nearbyTest.name") for script in (first, second)]
+    assert names[0] != names[1], "Test browsers must advertise distinct names"
+    for script, name in zip((first, second), names):
+        assert script("return document.querySelector('#peer-name').textContent === arguments[0]", name)
+
+    wait_for(
+        first,
+        "Array.from(document.querySelectorAll('#peer-devices [role=listitem]'))"
+        ".some(row => row.querySelector('.item-name')?.textContent === arguments[0])",
+        names[1],
+    )
+    assert first(
+        """
+            const matches = Array.from(document.querySelectorAll('#peer-devices [role=listitem]'))
+                .filter(row => row.querySelector('.item-name')?.textContent === arguments[0]);
+            if (matches.length !== 1) return false;
+            const button = matches[0].querySelector('button');
+            if (!button || button.disabled || !button.getClientRects().length) return false;
+            button.click();
+            return true;
+        """,
+        names[1],
+    ), "Expected exactly one selectable test browser; no device was selected"
+
+    codes = []
+    for script, expected_name in ((first, names[1]), (second, names[0])):
+        wait_for(script, "document.querySelector('#confirm-peer').getClientRects().length")
+        assert script("return document.activeElement.id !== 'confirm-peer'"), "Pairing should require a deliberate choice"
+        assert script("return window.nearbyTest.match === arguments[0]", expected_name), "Unexpected pairing device"
+        assert script("return document.querySelector('#peer-remote-name').textContent === arguments[0]", expected_name)
+        code = script("return document.querySelector('#peer-code').textContent")
+        assert len(code) == 6 and code.isascii() and code.isdigit(), "Expected a six-digit comparison number"
+        codes.append(code)
+    assert codes[0] == codes[1], "Comparison numbers do not match; neither device was confirmed"
+
+    def unchanged():
+        for script, expected in zip((first, second), before):
+            assert unconfirmed_peer_state(script) == expected, "Pairing exchanged preferences before both confirmations"
+            assert script("return !document.querySelector('#sync-review-dialog').open")
+            peer_count(script, 0)
+
+    unchanged()
+    if confirmations == 0:
+        return
+    confirm_peer(first, names[1])
+    wait_for(first, "document.querySelector('#confirm-peer').disabled")
+    first("return new Promise(resolve => setTimeout(resolve, 250))")
+    unchanged()
+    if confirmations == 1:
+        return
+    confirm_peer(second, names[0])
+
+
+def check_pairing_cancellation(first, second):
+    for confirmations in (0, 1):
+        before = [unconfirmed_peer_state(script) for script in (first, second)]
+        pair(first, second, confirmations=confirmations)
+        click(second, "#cancel-peer")
+        for script, expected in zip((first, second), before):
+            wait_for(script, "document.querySelector('#find-peers').getClientRects().length"
+                     " && !document.querySelector('#find-peers').disabled")
+            assert unconfirmed_peer_state(script) == expected, "Rejecting the number check saved or sent preferences"
+            assert script("return !document.querySelector('#sync-review-dialog').open")
+            peer_count(script, 0)
+    print("PASS: rejecting number comparison before or after one confirmation saves and sends no preferences")
+
+
+def check_invalid_peer_update(first, second):
+    before = [(preferences(script), history(script)) for script in (first, second)]
+    pair(first, second)
+    review(second, 2)
+    second("ladybird.sendMessage('nearbySync', { type: 'message', data: '{' })")
+    for script, expected in zip((first, second), before):
+        wait_for(script, "document.querySelector('#find-peers').getClientRects().length"
+                 " && !document.querySelector('#find-peers').disabled")
+        assert (preferences(script), history(script)) == expected, "Invalid peer data changed preferences or history"
+        assert script("return !document.querySelector('#sync-review-dialog').open")
+        peer_count(script, 0)
+    print("PASS: invalid peer data disconnects both test browsers without saving preferences")
 
 
 def color(script, value):
@@ -346,13 +443,16 @@ def wait_color(script, value):
 
 
 def check_conflicting_edits(first, second):
-    # Hold one outbound update on each channel so neither device sees the other's edit before making its own.
     for script in (first, second):
         script("""
-            const send = RTCDataChannel.prototype.send;
-            RTCDataChannel.prototype.send = function (message) {
-                RTCDataChannel.prototype.send = send;
-                window.deliver = () => send.call(this, message);
+            const send = ladybird.sendMessage.bind(ladybird);
+            delete window.deliver;
+            ladybird.sendMessage = (name, data) => {
+                if (name !== 'nearbySync' || data?.type !== 'message' || JSON.parse(data.data).type !== 'change') {
+                    return send(name, data);
+                }
+                ladybird.sendMessage = send;
+                window.deliver = () => send(name, data);
             };
         """)
     color(first, "cherry")
@@ -374,23 +474,8 @@ def check_conflicting_edits(first, second):
 
 
 def check_live_sync(first, second):
-    for signal in (
-        "{",
-        None,
-        json.dumps({
-            "protocol": "seven-settings-3",
-            "description": {"type": "offer", "sdp": "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"},
-            "candidates": [],
-        }),
-    ):
-        before = preferences(second)
-        set_peer_input(second, signal if signal is not None else "x", 1 if signal is not None else 65537)
-        click(second, "#join-peer")
-        wait_for(second, "document.querySelector('#peer-status').textContent.length > 0")
-        assert preferences(second) == before
-        peer_count(second, 0)
-        assert second("return document.querySelector('#disconnect-peer').hidden")
-
+    for script in (first, second):
+        observe_peer_transport(script)
     color(first, "moss")
     color(second, "cherry")
     local_menus = ((first, False), (second, True))
@@ -405,7 +490,9 @@ def check_live_sync(first, second):
     """)
     first_memory = first("return document.querySelector('#discard-hidden-tabs-after').value")
     before = preferences(second)
-    pair(first, second, check_legacy=True)
+    check_pairing_cancellation(first, second)
+    check_invalid_peer_update(first, second)
+    pair(first, second)
     review(second, 2)
     assert preferences(second) == before, "Joining applied preferences before review"
     click(second, "#keep-settings")
@@ -493,7 +580,7 @@ def check_live_sync(first, second):
     assert preferences(first) == preferences(second) == entry["values"]
     for script, value in local_menus:
         assert menu_bar(script) == value, "Reversing roles changed a local menu bar"
-    print("PASS: both invite directions, pause, reconnect, undo and restore preserve approval and local settings")
+    print("PASS: both discovery directions, pause, reconnect, undo and restore preserve approval and local settings")
     return preferences(first), preferences(second)
 
 
@@ -501,17 +588,18 @@ def check_proxy_pairing(binary, root):
     with settings(binary, root, "proxy", environment_overrides={"https_proxy": "http://127.0.0.1:34567"}) as script:
         click(script, "#create-profile-sync")
         before = preferences(script)
-        click(script, "#invite-peer")
+        click(script, "#find-peers")
         wait_for(script, "document.querySelector('#peer-status').textContent.toLowerCase().includes('proxy')")
-        assert script("return !document.querySelector('#peer-output').value && document.querySelector('#peer-output-group').hidden")
-        assert script("return document.querySelector('#disconnect-peer').hidden && !document.querySelector('#invite-peer').disabled")
+        assert script("return !document.querySelector('#peer-devices').children.length")
+        assert script("return document.querySelector('#peer-code').hidden || !document.querySelector('#peer-code').getClientRects().length")
+        assert script("return document.querySelector('#disconnect-peer').hidden && !document.querySelector('#find-peers').disabled")
         peer_count(script, 0)
         assert preferences(script) == before
         assert history(script) == []
-    print("PASS: a configured proxy reports the pairing limitation without exposing an unusable invite")
+    print("PASS: a configured proxy stops discovery without offering a device or saving preferences")
 
 
-def run_test(binary, root, test_peer):
+def run_test(binary, root, peer_root, test_peer):
     with settings(binary, root, "personal") as first:
         first("""
             const field = document.querySelector('#profile-name');
@@ -522,6 +610,7 @@ def run_test(binary, root, test_peer):
         wait_for(first, "document.querySelector('#profile-list').innerText.includes('work')")
         click(first, "#create-profile-sync")
         wait_for(first, "document.querySelector('#delete-profile-sync').getClientRects().length")
+        assert first("return document.activeElement.id === 'find-peers'")
         original, saved, undo_id = check_native_sync(first)
 
     with settings(binary, root, "personal") as first:
@@ -536,7 +625,7 @@ def run_test(binary, root, test_peer):
         assert first("return document.activeElement.id === 'cancel-delete-profile-sync'")
         assert first("return document.querySelector('#delete-profile-sync-title').textContent.includes('personal')")
         click(first, "#cancel-delete-profile-sync")
-        with settings(binary, root, "work") as second:
+        with settings(binary, peer_root, "work") as second:
             click(second, "#create-profile-sync")
             if test_peer:
                 saved, peer_saved = check_live_sync(first, second)
@@ -554,7 +643,7 @@ def run_test(binary, root, test_peer):
         assert first("return document.querySelector('#profile-list').innerText.includes('work')")
         assert preferences(first) == saved, "Turning sync off removed preferences or failed to persist them"
     if test_peer:
-        with settings(binary, root, "work") as second:
+        with settings(binary, peer_root, "work") as second:
             assert preferences(second) == peer_saved
             assert second("return document.querySelector('#discard-hidden-tabs-after').value === '30'")
             assert history(second), "Peer history did not survive restart"
@@ -567,7 +656,11 @@ def run_test(binary, root, test_peer):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("webdriver_binary")
-    parser.add_argument("--peer", action="store_true", help="Also exercise live WebRTC pairing over the local network")
+    parser.add_argument("--peer", action="store_true", help="Also exercise nearby discovery and live sync over the local network")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="", ignore_cleanup_errors=os.name == "nt") as directory:
-        run_test(args.webdriver_binary, Path(directory), args.peer)
+    # Nesting a second profile root can exceed the Windows WebDriver socket path limit.
+    with (
+        tempfile.TemporaryDirectory(prefix="", ignore_cleanup_errors=os.name == "nt") as directory,
+        tempfile.TemporaryDirectory(prefix="", ignore_cleanup_errors=os.name == "nt") as peer_directory,
+    ):
+        run_test(args.webdriver_binary, Path(directory), Path(peer_directory), args.peer)

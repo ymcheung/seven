@@ -1,6 +1,7 @@
 set(SOURCES
     AddressInfoVector.cpp
     ArgsParser.cpp
+    BrowserDisplayName.cpp
     ConfigFile.cpp
     CrashReportData.cpp
     DirIterator.cpp

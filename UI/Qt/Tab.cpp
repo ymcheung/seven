@@ -7,7 +7,6 @@
  */
 
 #include <AK/kmalloc.h>
-#include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Promise.h>
 #include <LibURL/Parser.h>
@@ -21,6 +20,7 @@
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BookmarkPopover.h>
 #include <UI/Qt/Bookmarks.h>
+#include <UI/Qt/BrowserDisplayName.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
@@ -1175,7 +1175,7 @@ void Tab::close_popovers()
 static QString explanation_for_page_without_site(URL::URL const& url)
 {
     if (url.scheme() == "about"sv)
-        return QStringLiteral(BROWSER_NAME " pages have no site settings.");
+        return QStringLiteral("%1 pages have no site settings.").arg(browser_display_name());
     if (url.scheme() == "file"sv)
         return QStringLiteral("Files on this computer have no site settings.");
     // NB: A page from a website can still have no origin of its own to keep settings for, for example when its

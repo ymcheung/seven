@@ -218,8 +218,10 @@ document.addEventListener("WebUIMessage", event => {
     } else if (completedCommand === "createProfileSync" || completedCommand === "deleteProfileSync") {
         if (data.error) {
             profilesError.focus();
+        } else if (completedCommand === "createProfileSync") {
+            document.querySelector("#find-peers").focus();
         } else {
-            (deleteProfileSync.hidden ? createProfileSync : deleteProfileSync).focus();
+            createProfileSync.focus();
         }
     }
 });

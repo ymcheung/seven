@@ -7,13 +7,13 @@
 #include <AK/LexicalPath.h>
 #include <AK/ScopeGuard.h>
 #include <AK/Vector.h>
-#include <LibCore/BrowserVersion.h>
 #include <LibCore/Directory.h>
 #include <LibCore/File.h>
 #include <LibCore/StandardPaths.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibTest/TestCase.h>
 #include <LibWebView/Settings.h>
+#include <UI/Qt/BrowserDisplayName.h>
 #include <UI/Qt/CrashReportReviewWidget.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Theme.h>
@@ -282,7 +282,7 @@ TEST_CASE(sending_shows_its_progress_and_outcome)
 
     widget.show_sent();
     EXPECT_EQ(status_title(widget), "Report sent");
-    EXPECT_EQ(message.text(), "Thank you for helping " BROWSER_NAME ".");
+    EXPECT_EQ(message.text(), QStringLiteral("Thank you for helping %1.").arg(Ladybird::browser_display_name()));
 }
 
 TEST_CASE(the_full_report_is_shown_in_place_of_the_review)

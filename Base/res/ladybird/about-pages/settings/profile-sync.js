@@ -31,8 +31,6 @@ const preferenceRules = {
 };
 
 const settings = { appearance: null, tabs: null };
-const maximumSignalLength = 65536;
-const protocol = "seven-settings-3";
 let syncId;
 let session = null;
 let review = null;
@@ -73,21 +71,21 @@ function validatePreferences(values) {
 
 function updateControls(message) {
     if (message !== undefined) ui.status.textContent = message;
-    const ready =
-        !saving && settings.appearance !== null && settings.tabs !== null && typeof RTCPeerConnection === "function";
-    ui.count.textContent = session?.channel?.readyState === "open" ? "1" : "0";
-    ui.help.hidden = session?.started === true;
-    ui.direction.hidden = session?.started === true;
+    const ready = !saving && syncId && settings.appearance !== null && settings.tabs !== null;
+    ui.count.textContent = session?.started ? "1" : "0";
+    ui.name.textContent = session?.name ?? "Not discoverable";
+    ui.help.hidden = session !== null;
+    ui.direction.hidden = session !== null && session.phase !== "searching";
     ui.pause.hidden = session?.phase !== "live";
     ui.resume.hidden = session?.phase !== "paused";
-    ui.invite.hidden = ui.join.hidden = session !== null;
-    ui.invite.disabled = !ready || session !== null;
-    ui.join.disabled = !ready || session !== null || ui.input.value.trim().length === 0;
-    ui.connect.hidden = session?.phase !== "invite-ready";
-    ui.connect.disabled = ui.input.value.trim().length === 0;
-    ui.disconnect.hidden = session === null;
-    ui.outputGroup.hidden = ui.output.value.length === 0;
-    ui.inputGroup.hidden = session !== null && session.phase !== "invite-ready";
+    ui.find.hidden = session !== null;
+    ui.find.disabled = !ready || session !== null;
+    ui.devices.hidden = ui.empty.hidden = session?.phase !== "searching";
+    ui.empty.hidden ||= ui.devices.children.length !== 0;
+    ui.verification.hidden = !["verifying", "confirming"].includes(session?.phase);
+    ui.confirm.disabled = session?.phase !== "verifying";
+    ui.cancel.hidden = session === null || session.started;
+    ui.disconnect.hidden = !session?.started;
 }
 
 function disconnect(message = "No device connected.") {
@@ -96,26 +94,25 @@ function disconnect(message = "No device connected.") {
     if (review?.peer) closeReview();
     if (previous) {
         clearTimeout(previous.timeout);
-        previous.cancelGathering?.();
-        previous.channel?.close();
-        previous.connection.close();
         ladybird.sendMessage("releaseSyncSession", null);
     }
-    ui.input.value = "";
-    ui.output.value = "";
+    ui.devices.replaceChildren();
+    ui.code.textContent = "";
     updateControls(message);
 }
 
 const ui = {
     help: document.querySelector("#peer-help"),
     direction: document.querySelector("#peer-direction"),
-    input: document.querySelector("#peer-input"),
-    output: document.querySelector("#peer-output"),
-    inputGroup: document.querySelector("#peer-input-group"),
-    outputGroup: document.querySelector("#peer-output-group"),
-    invite: document.querySelector("#invite-peer"),
-    join: document.querySelector("#join-peer"),
-    connect: document.querySelector("#connect-peer"),
+    find: document.querySelector("#find-peers"),
+    name: document.querySelector("#peer-name"),
+    devices: document.querySelector("#peer-devices"),
+    empty: document.querySelector("#peer-empty"),
+    verification: document.querySelector("#peer-verification"),
+    remoteName: document.querySelector("#peer-remote-name"),
+    code: document.querySelector("#peer-code"),
+    confirm: document.querySelector("#confirm-peer"),
+    cancel: document.querySelector("#cancel-peer"),
     disconnect: document.querySelector("#disconnect-peer"),
     pause: document.querySelector("#pause-peer"),
     resume: document.querySelector("#resume-peer"),
@@ -128,11 +125,16 @@ const ui = {
     undo: document.querySelector("#undo-sync"),
     status: document.querySelector("#peer-status"),
 };
-ui.input.addEventListener("input", () => updateControls());
-ui.output.addEventListener("focus", () => ui.output.select());
-ui.invite.addEventListener("click", () => pair("offer"));
-ui.join.addEventListener("click", () => pair("answer"));
-ui.connect.addEventListener("click", connectWithReply);
+ui.find.addEventListener("click", findDevices);
+ui.confirm.addEventListener("click", () => {
+    const active = session;
+    if (active?.phase !== "verifying") return;
+    active.phase = "confirming";
+    updateControls("Waiting for the other device to confirm the numbers…");
+    ui.cancel.focus();
+    ladybird.sendMessage("nearbySync", { type: "confirm" });
+});
+ui.cancel.addEventListener("click", () => disconnect("Pairing cancelled. No preferences were shared."));
 ui.disconnect.addEventListener("click", () => disconnect());
 
 export function setProfileSync(value) {
@@ -140,107 +142,6 @@ export function setProfileSync(value) {
     syncId = value;
     ui.lastSync.textContent = "Never";
     disconnect();
-    if (syncId && typeof RTCPeerConnection !== "function") {
-        updateControls("Peer connections are unavailable in this browser.");
-    }
-}
-
-function parseSignal(text, type) {
-    if (text.length > maximumSignalLength) throw new Error("This pairing code is too long.");
-    let signal;
-    try {
-        signal = JSON.parse(text);
-    } catch {
-        throw new Error("Paste the complete pairing code from the other device.");
-    }
-    if (isObject(signal) && typeof signal.protocol === "string" && signal.protocol !== protocol) {
-        throw new Error(
-            "This pairing code uses an incompatible sync protocol. Both devices need the same version of Seven."
-        );
-    }
-    if (
-        !isObject(signal) ||
-        signal.protocol !== protocol ||
-        !isObject(signal.description) ||
-        signal.description.type !== type ||
-        typeof signal.description.sdp !== "string" ||
-        signal.description.sdp.length > 32768 ||
-        !Array.isArray(signal.candidates) ||
-        signal.candidates.length > 64
-    ) {
-        throw new Error(`This is not a valid ${type === "offer" ? "invite" : "reply"}.`);
-    }
-    const media = signal.description.sdp.split(/\r?\n/).filter(line => line.startsWith("m="));
-    if (
-        media.length !== 1 ||
-        !/^m=application \d+ (?:UDP\/DTLS\/SCTP|DTLS\/SCTP) (?:webrtc-datachannel|\d+)$/.test(media[0])
-    ) {
-        throw new Error("Pairing codes may only request a settings data channel.");
-    }
-    const candidates = signal.candidates.map(candidate => {
-        if (
-            !isObject(candidate) ||
-            typeof candidate.candidate !== "string" ||
-            !candidate.candidate.startsWith("candidate:") ||
-            candidate.candidate.length > 2048 ||
-            !(candidate.sdpMid === null || (typeof candidate.sdpMid === "string" && candidate.sdpMid.length <= 256)) ||
-            !(candidate.sdpMLineIndex === null || candidate.sdpMLineIndex === 0) ||
-            !(
-                candidate.usernameFragment == null ||
-                (typeof candidate.usernameFragment === "string" && candidate.usernameFragment.length <= 256)
-            )
-        ) {
-            throw new Error("This pairing code contains an invalid network candidate.");
-        }
-        return {
-            candidate: candidate.candidate,
-            sdpMid: candidate.sdpMid,
-            sdpMLineIndex: candidate.sdpMLineIndex,
-            usernameFragment: candidate.usernameFragment ?? null,
-        };
-    });
-    return { description: { type, sdp: signal.description.sdp }, candidates };
-}
-
-async function setRemoteSignal(active, signal) {
-    await active.connection.setRemoteDescription(signal.description);
-    for (const candidate of signal.candidates) {
-        if (session !== active) return;
-        await active.connection.addIceCandidate(candidate);
-    }
-}
-
-async function localSignal(active, description) {
-    const candidates = [];
-    let finish;
-    const gathered = new Promise(resolve => (finish = resolve));
-    active.cancelGathering = finish;
-    active.connection.onicecandidate = event => {
-        if (event.candidate) candidates.push(event.candidate.toJSON());
-        else finish();
-    };
-    await active.connection.setLocalDescription(description);
-    if (active.connection.iceGatheringState !== "complete") await gathered;
-    if (session !== active) return null;
-    active.cancelGathering = null;
-    if (
-        candidates.length === 0 &&
-        !active.connection.localDescription.sdp.split(/\r?\n/).some(line => line.startsWith("a=candidate:"))
-    ) {
-        throw new Error(
-            "Could not prepare a local connection. Check your proxy settings and allow local network access, then try again."
-        );
-    }
-    const value = JSON.stringify({
-        protocol,
-        description: {
-            type: active.connection.localDescription.type,
-            sdp: active.connection.localDescription.sdp,
-        },
-        candidates,
-    });
-    parseSignal(value, description.type);
-    return value;
 }
 
 function armTimeout(active, message, delay = 30000) {
@@ -250,90 +151,18 @@ function armTimeout(active, message, delay = 30000) {
     }, delay);
 }
 
-function createSession(role) {
-    const connection = new RTCPeerConnection({ iceServers: [] });
-    const active = {
-        connection,
-        role,
-        phase: "preparing",
-        channel: null,
-        revision: 0,
-    };
+function findDevices() {
+    if (!syncId || session || saving || !settings.appearance || !settings.tabs) return;
+    const active = { phase: "claiming", role: null, revision: 0, started: false, name: "Waiting…" };
     session = active;
-    connection.onconnectionstatechange = () => {
-        if (session !== active) return;
-        if (["failed", "closed", "disconnected"].includes(connection.connectionState)) {
-            disconnect("Connection ended. Create a new invite to reconnect.");
-        }
-    };
-    connection.ondatachannel = event => {
-        if (session !== active || role !== "answer" || active.channel || event.channel.label !== protocol) {
-            event.channel.close();
-            return;
-        }
-        attachChannel(active, event.channel);
-    };
-    armTimeout(active, "Could not prepare a connection. Try creating a new invite.");
-    return active;
-}
-
-async function pair(type) {
-    if (!syncId || session) return;
-    let active;
-    try {
-        const remote = type === "answer" ? parseSignal(ui.input.value, "offer") : null;
-        active = createSession(type);
-        ui.input.value = "";
-        updateControls("Preparing the pairing code…");
-        await new Promise((resolve, reject) => {
-            active.claim = result => (result.error ? reject(new Error(result.error)) : resolve());
-            ladybird.sendMessage("claimSyncSession", syncId);
-        });
-        if (session !== active) return;
-        if (remote) await setRemoteSignal(active, remote);
-        else attachChannel(active, active.connection.createDataChannel(protocol));
-        if (session !== active) return;
-        const description = await (type === "offer"
-            ? active.connection.createOffer()
-            : active.connection.createAnswer());
-        const signal = await localSignal(active, description);
-        if (session !== active) return;
-        active.phase = type === "offer" ? "invite-ready" : "reply-ready";
-        ui.output.value = signal;
-        armTimeout(active, "Pairing expired. Create a new invite to try again.", 300000);
-        updateControls(
-            type === "offer"
-                ? "Send this invite to your other device, then paste its reply above."
-                : "Send this reply back to the inviting device and choose Connect with reply there."
-        );
-        ui.output.focus();
-    } catch (error) {
-        if (active && session === active) disconnect(error.message);
-        else if (!active) updateControls(error.message);
-    }
-}
-
-async function connectWithReply() {
-    const active = session;
-    if (active?.phase !== "invite-ready") return;
-    try {
-        const signal = parseSignal(ui.input.value, "answer");
-        active.phase = "connecting";
-        ui.input.value = "";
-        ui.output.value = "";
-        updateControls("Connecting to the other device…");
-        armTimeout(active, "Could not connect. Check that both devices are on the same network and try a new invite.");
-        await setRemoteSignal(active, signal);
-    } catch (error) {
-        if (session !== active) return;
-        if (active.phase === "invite-ready") updateControls(error.message);
-        else disconnect(error.message);
-    }
+    armTimeout(active, "Could not start discovery. Choose Find devices to try again.");
+    updateControls("Preparing to find devices…");
+    ladybird.sendMessage("claimSyncSession", syncId);
 }
 
 function send(active, message) {
-    if (active.channel.bufferedAmount > 65536) throw new Error("The peer is not keeping up. Reconnect to sync again.");
-    active.channel.send(JSON.stringify(message));
+    if (session !== active || !active.started) throw new Error("The device is not connected.");
+    ladybird.sendMessage("nearbySync", { type: "message", data: JSON.stringify(message) });
 }
 
 const preferenceLabels = {
@@ -581,7 +410,7 @@ function receive(active, message) {
             active,
             inviter
                 ? "Both devices edited preferences. Resume to compare changes."
-                : "Both devices edited preferences. Resume on the inviting device to compare changes.",
+                : "Both devices edited preferences. Resume on the selecting device to compare changes.",
             inviter
         );
         return;
@@ -593,31 +422,119 @@ function receive(active, message) {
     applyIncoming(active, active.baseline, values);
 }
 
-function attachChannel(active, channel) {
-    active.channel = channel;
-    channel.onopen = () => {
-        if (session !== active || active.started) return;
-        active.started = true;
-        ui.input.value = "";
-        ui.output.value = "";
-        beginReview(active);
-    };
-    channel.onclose = () => {
-        if (session === active) disconnect("The other device disconnected. Create a new invite to reconnect.");
-    };
-    channel.onerror = () => {
-        if (session === active) disconnect("The peer connection failed. Create a new invite to reconnect.");
-    };
-    channel.onmessage = event => {
-        if (session !== active) return;
-        try {
-            if (typeof event.data !== "string" || event.data.length > 8192) throw new Error("Invalid peer message.");
-            receive(active, JSON.parse(event.data));
-        } catch {
-            disconnect("Unexpected or invalid update. Reconnect to review settings.");
+function nearbyEvent(active, data) {
+    if (!active) return;
+    if (!isObject(data)) throw new Error("Invalid device response.");
+    if (data.type === "closed") {
+        disconnect(typeof data.reason === "string" ? data.reason : "Connection ended. Find devices to reconnect.");
+        return;
+    }
+    if (data.type === "devices") {
+        if (active.phase !== "searching") return;
+        if (
+            typeof data.name !== "string" ||
+            !data.name ||
+            data.name.length > 128 ||
+            !Array.isArray(data.devices) ||
+            data.devices.length > 100
+        ) {
+            throw new Error("Invalid nearby device list.");
         }
-    };
-    if (channel.readyState === "open") channel.onopen();
+        const ids = new Set();
+        for (const device of data.devices) {
+            if (
+                !isObject(device) ||
+                typeof device.id !== "string" ||
+                !device.id ||
+                device.id.length > 256 ||
+                ids.has(device.id) ||
+                typeof device.name !== "string" ||
+                !device.name ||
+                device.name.length > 128
+            ) {
+                throw new Error("Invalid nearby device list.");
+            }
+            ids.add(device.id);
+        }
+        active.name = data.name;
+        if (
+            active.devices?.length === data.devices.length &&
+            data.devices.every(
+                (device, index) => device.id === active.devices[index].id && device.name === active.devices[index].name
+            )
+        ) {
+            updateControls();
+            return;
+        }
+        const focusedId = document.activeElement?.closest("#peer-devices button")?.dataset.peerId;
+        active.devices = data.devices;
+        ui.devices.replaceChildren();
+        for (const device of data.devices) {
+            const row = document.createElement("div");
+            row.setAttribute("role", "listitem");
+            const label = document.createElement("span");
+            label.className = "item-name";
+            label.textContent = device.name;
+            const choose = document.createElement("button");
+            choose.className = "secondary-button";
+            choose.type = "button";
+            choose.dataset.peerId = device.id;
+            choose.textContent = "Choose";
+            choose.setAttribute("aria-label", "Choose " + device.name);
+            choose.addEventListener("click", () => {
+                if (session !== active || active.phase !== "searching") return;
+                active.phase = "pairing";
+                armTimeout(active, "Pairing timed out. Find devices to try again.", 120000);
+                updateControls("Preparing to pair with " + device.name + "…");
+                ui.cancel.focus();
+                ladybird.sendMessage("nearbySync", { type: "select", id: device.id });
+            });
+            row.append(label, choose);
+            ui.devices.append(row);
+            if (device.id === focusedId) choose.focus();
+        }
+        updateControls();
+        return;
+    }
+    if (data.type === "match") {
+        if (!["searching", "pairing"].includes(active.phase)) throw new Error("Unexpected pairing request.");
+        if (
+            typeof data.name !== "string" ||
+            !data.name ||
+            data.name.length > 128 ||
+            typeof data.code !== "string" ||
+            data.code.length !== 6 ||
+            !/^[0-9]{6}$/.test(data.code)
+        ) {
+            throw new Error("Invalid pairing number. Find devices to try again.");
+        }
+        active.phase = "verifying";
+        ui.remoteName.textContent = data.name;
+        ui.code.textContent = data.code;
+        armTimeout(active, "Number comparison expired. Find devices to try again.", 120000);
+        updateControls("Confirm on both devices within one minute.");
+        ui.verification.focus();
+        return;
+    }
+    if (data.type === "connected") {
+        if (active.phase !== "confirming" || !["offer", "answer"].includes(data.role)) {
+            throw new Error("Device connected without number confirmation.");
+        }
+        active.role = data.role;
+        active.started = true;
+        ui.code.textContent = "";
+        ui.devices.replaceChildren();
+        beginReview(active);
+        return;
+    }
+    if (data.type === "message") {
+        if (!active.started || typeof data.data !== "string" || data.data.length > 8192) {
+            throw new Error("Invalid peer message.");
+        }
+        receive(active, JSON.parse(data.data));
+        return;
+    }
+    throw new Error("Unexpected device response.");
 }
 
 document.addEventListener("WebUIMessage", event => {
@@ -625,9 +542,15 @@ document.addEventListener("WebUIMessage", event => {
     const active = session;
     try {
         if (name === "syncClaimed") {
-            active?.claim?.(data);
+            if (active?.phase !== "claiming") return;
+            if (data.error) return disconnect(data.error);
+            active.phase = "searching";
+            armTimeout(active, "Device search expired. Choose Find devices to search again.", 180000);
+            updateControls("Looking for devices. Choose Find devices on your other device too.");
+            ladybird.sendMessage("nearbySync", { type: "start" });
             return;
         }
+        if (name === "nearbySyncEvent") return nearbyEvent(active, data);
         if (name === "syncStopped") return disconnect("Sync stopped on this profile.");
         if (name === "syncHistory") return renderHistory(data);
         if (name === "syncResult") return saved(data);

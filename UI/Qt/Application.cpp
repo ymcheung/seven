@@ -39,6 +39,7 @@
 #include <LibWebView/ReportSubmission.h>
 #include <UI/Qt/BackgroundTabLoader.h>
 #include <UI/Qt/BookmarksPage.h>
+#include <UI/Qt/BrowserDisplayName.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/SystemAppearance.h>
 #if defined(AK_OS_MACOS)
@@ -632,9 +633,9 @@ Hub::UIInfo Application::current_ui_info() const
 {
     QMessageBox dialog;
     dialog.setIcon(QMessageBox::Warning);
-    dialog.setText(QObject::tr(BROWSER_NAME " is already running, but it is not responding."));
-    dialog.setInformativeText(QObject::tr("To open " BROWSER_NAME " with this profile, the " BROWSER_NAME " that is running must be closed first. What its pages have not saved will be lost."));
-    auto* close_button = dialog.addButton(QObject::tr("Close " BROWSER_NAME), QMessageBox::DestructiveRole);
+    dialog.setText(QObject::tr("%1 is already running, but it is not responding.").arg(browser_display_name()));
+    dialog.setInformativeText(QObject::tr("To open %1 with this profile, the %1 that is running must be closed first. What its pages have not saved will be lost.").arg(browser_display_name()));
+    auto* close_button = dialog.addButton(QObject::tr("Close %1").arg(browser_display_name()), QMessageBox::DestructiveRole);
     dialog.setDefaultButton(dialog.addButton(QMessageBox::Cancel));
     // NB: Nothing else of this launch is on the screen yet, so the question has to be where the user sees it.
     dialog.setWindowFlag(Qt::WindowStaysOnTopHint);
@@ -1270,6 +1271,7 @@ void Application::will_create_event_loop(Main::Arguments& arguments)
     // NB: Qt names the application after its executable by default, but accessibility tools and window managers know
     //     it by this name.
     QCoreApplication::setApplicationName(QStringLiteral("Ladybird"));
+    QGuiApplication::setApplicationDisplayName(browser_display_name());
     auto qt_version = WebView::version_number_from(StringView { qVersion(), strlen(qVersion()) });
     auto ui_toolkit = qt_version.is_empty() ? "Qt"_string : MUST(String::formatted("Qt {}", qt_version));
     WebView::set_ui_toolkit_for_reports(move(ui_toolkit), ak_string_from_qstring(QGuiApplication::platformName()));
@@ -1750,7 +1752,7 @@ void Application::offer_to_restore_unexpectedly_closed_tabs()
     Vector<PageCard::Button> buttons;
     buttons.append({ "Not now", PageCard::ButtonRole::Secondary, {} });
     buttons.append({ "Restore tabs", PageCard::ButtonRole::Primary, AK::move(restore_tabs) });
-    window.show_page_card(BrowserWindow::PageCardSlot::RestoreSession, BROWSER_NAME " quit unexpectedly", question, AK::move(buttons));
+    window.show_page_card(BrowserWindow::PageCardSlot::RestoreSession, QStringLiteral("%1 quit unexpectedly").arg(browser_display_name()), question, AK::move(buttons));
 }
 
 void Application::open_startup_tabs(BrowserWindow& window, Vector<URL::URL> const& urls)
@@ -2159,7 +2161,7 @@ bool Application::confirm_stop_active_downloads(QWidget* parent)
 
     if (downloader.has_unresumable_downloads()) {
         QPointer<QMessageBox> dialog = new QMessageBox(parent ? parent : active_window_if_any());
-        dialog->setWindowTitle(BROWSER_NAME);
+        dialog->setWindowTitle(browser_display_name());
         dialog->setIcon(QMessageBox::Warning);
         dialog->setText("Downloads are still in progress.");
         dialog->setInformativeText("Quitting will cancel downloads that cannot be resumed.");
@@ -2717,7 +2719,7 @@ static QMessageBox* create_message_box(QMessageBox::Icon icon, StringView text, 
 {
     auto* dialog = new QMessageBox(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle(BROWSER_NAME);
+    dialog->setWindowTitle(browser_display_name());
     dialog->setIcon(icon);
     dialog->setTextFormat(Qt::PlainText);
     dialog->setText(qstring_from_ak_string(text));
@@ -2761,9 +2763,9 @@ void Application::show_openssl_mismatch_card(BrowserWindow& window)
 
     Vector<PageCard::Button> buttons;
     buttons.append({ "Dismiss", PageCard::ButtonRole::Primary, {} });
-    auto text = qformatted(BROWSER_NAME " was built against OpenSSL {}, but your system's curl uses OpenSSL {}. Secure connections work without some of " BROWSER_NAME "'s own checks until " BROWSER_NAME " is rebuilt.",
-        mismatch.linked_openssl_version, mismatch.curl_openssl_version);
-    window.show_page_card(BrowserWindow::PageCardSlot::RebuildNeeded, "This build of " BROWSER_NAME " is out of date", text, move(buttons));
+    auto text = qformatted("{} was built against OpenSSL {}, but your system's curl uses OpenSSL {}. Some security checks are unavailable until the browser is rebuilt.",
+        ak_string_from_qstring(browser_display_name()), mismatch.linked_openssl_version, mismatch.curl_openssl_version);
+    window.show_page_card(BrowserWindow::PageCardSlot::RebuildNeeded, QStringLiteral("This build of %1 is out of date").arg(browser_display_name()), text, move(buttons));
 }
 
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
@@ -2784,13 +2786,13 @@ void Application::display_update_check_result(WebView::UpdateCheckResult::Kind k
         // An update that was offered earlier may have been withdrawn since.
         if (m_update_offer.has_value() && m_update_offer->kind == UpdateOffer::Kind::UpdateAvailable)
             set_update_offer({});
-        window_for_result().toolbar().show_update_check_result_popover(BROWSER_NAME " is up to date", qformatted("You're on {}, the newest version.", current_version), {});
+        window_for_result().toolbar().show_update_check_result_popover(QStringLiteral("%1 is up to date").arg(browser_display_name()), qformatted("You're on {}, the newest version.", current_version), {});
         return;
     case WebView::UpdateCheckResult::Kind::DevelopmentBuild:
-        window_for_result().toolbar().show_update_check_result_popover("This is a development build", "Development builds of " BROWSER_NAME " do not check for updates.", {});
+        window_for_result().toolbar().show_update_check_result_popover("This is a development build", QStringLiteral("Development builds of %1 do not check for updates.").arg(browser_display_name()), {});
         return;
     case WebView::UpdateCheckResult::Kind::Failed:
-        window_for_result().toolbar().show_update_check_result_popover(BROWSER_NAME " could not check for updates", "Check your internet connection, and try again.", MessagePopover::Action { "Try again", [] { HubConnection::the().async_check_for_updates(WebView::UpdateCheckTrigger::UserInitiated); } });
+        window_for_result().toolbar().show_update_check_result_popover(QStringLiteral("%1 could not check for updates").arg(browser_display_name()), "Check your internet connection, and try again.", MessagePopover::Action { "Try again", [] { HubConnection::the().async_check_for_updates(WebView::UpdateCheckTrigger::UserInitiated); } });
         return;
     case WebView::UpdateCheckResult::Kind::UpdateAvailable:
         break;
@@ -2890,8 +2892,9 @@ void Application::show_update_popover(BrowserWindow& window)
         // A temporary profile is gone once Ladybird quits, and its windows and tabs with it. A session that could not be
         // saved, as when its database would not open, is gone as well.
         auto reopens = !m_profile_is_temporary && m_session_store && m_session_store->is_persistent();
-        auto text = reopens ? "Restart " BROWSER_NAME " to use the new version. Your windows and tabs will reopen, except private ones."_string : "Restart " BROWSER_NAME " to use the new version."_string;
-        toolbar.show_update_popover(BROWSER_NAME " was updated", qstring_from_ak_string(text), {}, MessagePopover::Action { "Not now", {} }, { "Restart", [] { Application::the().restart(); } });
+        auto text = reopens ? QStringLiteral("Restart %1 to use the new version. Your windows and tabs will reopen, except private ones.").arg(browser_display_name())
+                            : QStringLiteral("Restart %1 to use the new version.").arg(browser_display_name());
+        toolbar.show_update_popover(QStringLiteral("%1 was updated").arg(browser_display_name()), text, {}, MessagePopover::Action { "Not now", {} }, { "Restart", [] { Application::the().restart(); } });
         return;
     }
 
@@ -2935,7 +2938,7 @@ void Application::show_update_popover(BrowserWindow& window)
                    } };
     }
 #    endif
-    toolbar.show_update_popover(qformatted(BROWSER_NAME " {} is available", offer.version), text, move(release_notes), move(skip), move(primary));
+    toolbar.show_update_popover(qformatted("{} {} is available", ak_string_from_qstring(browser_display_name()), offer.version), text, move(release_notes), move(skip), move(primary));
 #endif
 }
 

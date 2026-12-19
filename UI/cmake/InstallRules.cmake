@@ -75,6 +75,10 @@ if (APPLE)
     # parts of it that the build made.
     set(bundle_contents_dir bundle/Ladybird.app/Contents)
     install(FILES "${LADYBIRD_BUNDLE_DIR}/Contents/Info.plist" DESTINATION ${bundle_contents_dir} COMPONENT ladybird_Runtime)
+    foreach(language IN LISTS SEVEN_BUNDLE_LANGUAGES)
+        install(FILES "${LADYBIRD_BUNDLE_DIR}/Contents/Resources/${language}.lproj/InfoPlist.strings"
+            DESTINATION ${bundle_contents_dir}/Resources/${language}.lproj COMPONENT ladybird_Runtime)
+    endforeach()
     install(FILES "${LADYBIRD_BUNDLE_DIR}/Contents/Resources/app_icon.icns" DESTINATION ${bundle_contents_dir}/Resources
         COMPONENT ladybird_Runtime)
     if (LADYBIRD_COMPILE_ICON_COMPOSER_ICON)

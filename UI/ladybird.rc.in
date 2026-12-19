@@ -1,4 +1,5 @@
 #include <winver.h>
+#pragma code_page(65001)
 
 IDI_ICON1 ICON "@LADYBIRD_WINDOWS_ICON@"
 
@@ -11,19 +12,28 @@ FILETYPE VFT_APP
 BEGIN
     BLOCK "StringFileInfo"
     BEGIN
-        BLOCK "040904b0"
-        BEGIN
-            VALUE "CompanyName", "Ladybird Browser Initiative"
-            VALUE "FileDescription", "Ladybird"
-            VALUE "FileVersion", "@LADYBIRD_BROWSER_VERSION@"
-            VALUE "InternalName", "ladybird"
-            VALUE "OriginalFilename", "ladybird.exe"
-            VALUE "ProductName", "Ladybird"
-            VALUE "ProductVersion", "@LADYBIRD_BROWSER_VERSION@"
+#define BROWSER_STRINGS(locale, name) \
+        BLOCK locale \
+        BEGIN \
+            VALUE "CompanyName", "Ladybird Browser Initiative" \
+            VALUE "FileDescription", name \
+            VALUE "FileVersion", "@LADYBIRD_BROWSER_VERSION@" \
+            VALUE "InternalName", "ladybird" \
+            VALUE "OriginalFilename", "ladybird.exe" \
+            VALUE "ProductName", name \
+            VALUE "ProductVersion", "@LADYBIRD_BROWSER_VERSION@" \
         END
+        BROWSER_STRINGS("040904b0", "@SEVEN_DISPLAY_NAME@")
+        BROWSER_STRINGS("040404b0", "@SEVEN_CJK_DISPLAY_NAME@")
+        BROWSER_STRINGS("080404b0", "@SEVEN_CJK_DISPLAY_NAME@")
+        BROWSER_STRINGS("0c0404b0", "@SEVEN_CJK_DISPLAY_NAME@")
+        BROWSER_STRINGS("100404b0", "@SEVEN_CJK_DISPLAY_NAME@")
+        BROWSER_STRINGS("140404b0", "@SEVEN_CJK_DISPLAY_NAME@")
+        BROWSER_STRINGS("041104b0", "@SEVEN_CJK_DISPLAY_NAME@")
+        BROWSER_STRINGS("041204b0", "@SEVEN_CJK_DISPLAY_NAME@")
     END
     BLOCK "VarFileInfo"
     BEGIN
-        VALUE "Translation", 0x0409, 1200
+        VALUE "Translation", 0x0409, 1200, 0x0404, 1200, 0x0804, 1200, 0x0c04, 1200, 0x1004, 1200, 0x1404, 1200, 0x0411, 1200, 0x0412, 1200
     END
 END
