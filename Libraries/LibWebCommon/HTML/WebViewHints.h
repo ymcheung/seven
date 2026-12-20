@@ -24,6 +24,8 @@ struct PictureInPictureWindowHints {
 
 struct WebViewHints {
     bool popup = false;
+    // An explicit new-tab command and window.open() can also target _blank.
+    bool is_blank_target_link = false;
     Optional<PictureInPictureWindowHints> picture_in_picture_window;
     Optional<DevicePixels> width;
     Optional<DevicePixels> height;

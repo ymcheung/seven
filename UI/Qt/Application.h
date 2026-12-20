@@ -154,7 +154,8 @@ public:
 
     void open_new_tab();
     void open_new_window(WebView::IsPrivate);
-    void open_little_window(URL::URL const&, WebView::IsPrivate);
+    static WindowConfiguration configuration_for_little_window();
+    void open_little_window(URL::URL const&, WebView::IsPrivate, Optional<Web::HTML::PreparedNavigationDescriptor> = {});
     enum class ReopenClosedWindow {
         InNewWindow,
         InTargetWindow,

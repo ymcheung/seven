@@ -610,7 +610,10 @@ void Element::follow_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML:
     // 7. Let targetNavigable be the first return value of applying the rules for choosing a navigable given
     //    targetAttributeValue, subject's node navigable, and noopener.
     auto activate_tab = in_new_top_level_traversable == InNewTopLevelTraversable::InBackground ? HTML::ActivateTab::No : HTML::ActivateTab::Yes;
-    auto target_navigable = document().navigable()->choose_a_navigable(target_attribute_value, noopener, activate_tab).navigable;
+    HTML::WebViewHints hints;
+    hints.is_blank_target_link = in_new_top_level_traversable == InNewTopLevelTraversable::No
+        && target_attribute_value.utf16_view().equals_ignoring_ascii_case(u"_blank"sv);
+    auto target_navigable = document().navigable()->choose_a_navigable(target_attribute_value, noopener, activate_tab, hints).navigable;
 
     // 8. If targetNavigable is null, then return.
     if (!target_navigable)

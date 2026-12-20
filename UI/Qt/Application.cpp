@@ -1834,19 +1834,24 @@ void Application::open_new_window(WebView::IsPrivate is_private)
     new_window({ Application::settings().new_tab_page_url() }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private);
 }
 
-void Application::open_little_window(URL::URL const& url, WebView::IsPrivate is_private)
+WindowConfiguration Application::configuration_for_little_window()
 {
     auto* screen = QGuiApplication::screenAt(QCursor::pos());
     if (!screen)
         screen = QGuiApplication::primaryScreen();
     auto rect = screen ? little_window_rect(screen->availableGeometry()) : QRect(0, 0, 720, 640);
-    new_window({ url }, {
+    return {
         .x = rect.x(),
         .y = rect.y(),
         .width = rect.width(),
         .height = rect.height(),
         .little = true,
-    }, BrowserWindow::IsPopupWindow::No, is_private);
+    };
+}
+
+void Application::open_little_window(URL::URL const& url, WebView::IsPrivate is_private, Optional<Web::HTML::PreparedNavigationDescriptor> navigation)
+{
+    new_window({ url }, configuration_for_little_window(), BrowserWindow::IsPopupWindow::No, is_private, {}, ShowWindow::Yes, move(navigation));
 }
 
 void Application::restart_private_browsing_session()

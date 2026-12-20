@@ -1209,6 +1209,8 @@ void BrowserWindow::initialize_tab_view(Tab* tab)
     tab->view().on_open_new_view = [this](auto activate_tab, Web::HTML::WebViewHints hints, u64 hub_view_id) {
         if (hints.popup)
             open_popup_window(hints, m_is_private, hub_view_id, *screen());
+        else if (hints.is_blank_target_link && activate_tab == Web::HTML::ActivateTab::Yes)
+            Application::the().new_window({}, Application::configuration_for_little_window(), IsPopupWindow::No, m_is_private, hub_view_id);
         else
             create_new_tab(activate_tab, hub_view_id);
     };

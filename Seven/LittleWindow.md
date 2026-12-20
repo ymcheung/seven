@@ -18,6 +18,16 @@ expands the small window in place. Opening a second tab reveals the usual
 tab layout. To keep the window above another app, right-click the empty
 title area and choose **Always on Top**.
 
+## Links on a page
+
+Links that target `_blank` open in Little Seven by default. For any link
+Seven can load, right-click and choose **Open Link in Little Seven**. The
+compact window uses the same profile and private browsing mode as the page.
+
+To open a tab instead, choose **Open Link in New Tab**, middle-click, or
+Ctrl-click (Command-click on macOS). Scripted windows and form submissions
+keep their usual behavior.
+
 ## Links from other apps
 
 When Seven receives a single HTTP or HTTPS link from another app, it opens
