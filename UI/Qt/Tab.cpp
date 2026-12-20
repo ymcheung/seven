@@ -951,6 +951,11 @@ void Tab::update_hover_label()
 {
     if (m_hover_text.isEmpty())
         return;
+#if defined(AK_OS_WINDOWS)
+    // Raising the link tooltip also raises its owner over the active window, even without taking focus.
+    if (!isActiveWindow())
+        return;
+#endif
     m_hover_text_is_on_right = hover_text_belongs_on_right(m_view->mapFromGlobal(QCursor::pos()));
     auto text = QFontMetrics(m_hover_label->font()).elidedText(m_hover_text, Qt::ElideRight, width() / 2 - 10);
 
@@ -1046,6 +1051,12 @@ bool Tab::event(QEvent* event)
         // An inactive window's toolbar icons drop to the muted color.
         view().update_action_icons();
         m_page_prompts->host_visibility_changed();
+#if defined(AK_OS_WINDOWS)
+        if (event->type() == QEvent::WindowDeactivate)
+            m_hover_label->hide();
+        else
+            update_hover_label();
+#endif
     }
 
     if (event->type() == QEvent::PaletteChange) {
