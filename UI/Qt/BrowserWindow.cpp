@@ -634,6 +634,7 @@ void BrowserWindow::initialize_ladybird_menu()
 
     m_ladybird_menu->addAction(application.new_tab_action());
     m_ladybird_menu->addAction(application.new_window_action());
+    m_ladybird_menu->addAction(application.new_little_window_action());
     m_ladybird_menu->addAction(application.new_private_window_action());
     m_ladybird_menu->addAction(application.reopen_recently_closed_tab_action());
     if (m_is_private == WebView::IsPrivate::Yes) {
@@ -747,9 +748,54 @@ void BrowserWindow::show_window_context_menu(QPoint global_position)
     execute_context_menu(*m_window_context_menu, global_position);
 }
 
+void BrowserWindow::enter_little_window(BrowserWindow* source)
+{
+    VERIFY(tab_count() == 1 && is_regular_window());
+    auto label = m_is_private == WebView::IsPrivate::Yes ? QStringLiteral("Open in Private Window") : QStringLiteral("Open in %1").arg(browser_display_name());
+    auto* action = new QAction(label, this);
+    action->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Return));
+    action->setToolTip(qformatted("{}  {}", action->text(), action->shortcut().toString(QKeySequence::NativeText)));
+    addAction(action);
+    connect(action, &QAction::triggered, this, [this, source = QPointer<BrowserWindow>(source)] {
+        auto can_receive = [this](BrowserWindow* window) {
+            return window && window->isVisible() && window->is_regular_window() && window->is_private() == m_is_private;
+        };
+        auto* target = source.data();
+        if (!can_receive(target)) {
+            target = nullptr;
+            for (auto* widget : QApplication::topLevelWidgets()) {
+                if (auto* window = as_if<BrowserWindow>(widget); can_receive(window)) {
+                    target = window;
+                    break;
+                }
+            }
+        }
+        if (target) {
+            move_tab_to_window(0, *target, target->tab_count());
+            target->bring_to_front();
+            return;
+        }
+        // No full window in this session. Expand in place, keeping the live view.
+        auto configuration = Application::the().configuration_for_new_window();
+        m_tabs_container->set_little_window_action(nullptr);
+        update_tabs_display();
+        set_window_rect(configuration.x, configuration.y, configuration.width, configuration.height);
+        if (configuration.maximized == true)
+            showMaximized();
+    });
+    m_tabs_container->set_little_window_action(action);
+    update_tabs_display();
+}
+
 void BrowserWindow::update_tabs_display()
 {
     auto const& settings = Application::settings().tab_settings();
+    if (is_little_window()) {
+        m_sidebar_layout.clear();
+        m_tabs_container->set_vertical_tabs_enabled(false);
+        m_tabs_container->set_everything_in_sidebar(false);
+        return;
+    }
 
     // Each window's sidebar stays open or collapsed as the user left it there. The setting is the state a new window
     // starts in, and every window takes it again when the layout changes, since that can open the sidebar to show it.
@@ -1082,6 +1128,12 @@ Tab& BrowserWindow::insert_new_tab(Tab& new_tab, Web::HTML::ActivateTab activate
 
 void BrowserWindow::initialize_tab(Tab* tab, Optional<SessionStore::ReopenedTab> reopened)
 {
+    // A second tab (including one opened by the page) must never be invisible.
+    if (is_little_window() && tab_count() > 1) {
+        m_tabs_container->set_little_window_action(nullptr);
+        update_tabs_display();
+    }
+
     // NB: A tab that had no view, such as a discarded one, has one once it loads.
     QObject::connect(tab, &Tab::loaded, this, [this] {
         report_window_to_hub();
@@ -2728,7 +2780,7 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
     auto active_tab_index = m_window_close_active_tab_index.value_or(static_cast<i64>(max(m_tabs_container->current_index(), 0)));
 
     if (m_is_private == WebView::IsPrivate::No) {
-        if (m_is_popup_window == IsPopupWindow::No) {
+        if (is_regular_window()) {
             Application::settings().set_window_settings({
                 .position = Gfx::IntPoint { pos().x(), pos().y() },
                 .size = Gfx::IntSize { width(), height() },

@@ -1200,6 +1200,17 @@ QPushButton#LadybirdTabButton {{
     padding: 0;
 }}
 
+QToolButton#OpenInSeven {{
+    color: {4};
+    background: {1};
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 3px 8px;
+    font-weight: 600;
+}}
+
+QToolButton#OpenInSeven:hover,
+QToolButton#OpenInSeven:focus,
 QToolButton#LadybirdNewTabButton[verticalTabsButton="false"]:hover {{
     color: {4};
     background: {1};
@@ -1213,6 +1224,7 @@ QPushButton#LadybirdTabButton:hover {{
     border-color: transparent;
 }}
 
+QToolButton#OpenInSeven:pressed,
 QToolButton#LadybirdNewTabButton[verticalTabsButton="false"]:pressed {{
     color: {4};
     background: {2};

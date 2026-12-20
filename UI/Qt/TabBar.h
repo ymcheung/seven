@@ -360,6 +360,8 @@ public:
     void set_tab_icon(int index, QIcon const& icon);
 
     void set_tab_bar_visible(bool visible);
+    bool is_little_window() const { return m_open_in_seven_button; }
+    void set_little_window_action(QAction*);
 
     enum class NotificationBarSlot : u8 {
         SandboxOff,
@@ -486,6 +488,7 @@ private:
 
     QStackedWidget* m_stacked_widget { nullptr };
     QToolButton* m_new_tab_button { nullptr };
+    QToolButton* m_open_in_seven_button { nullptr };
     QToolButton* m_all_tabs_button { nullptr };
     bool m_show_all_tabs_button { true };
     ChromeHeaderButton* m_bookmarks_menu_button { nullptr };

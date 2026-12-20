@@ -57,6 +57,7 @@ struct WindowConfiguration {
     Optional<Web::DevicePixels> width {};
     Optional<Web::DevicePixels> height {};
     Optional<bool> maximized {};
+    bool little { false };
 };
 
 enum class ShowWindow {
@@ -150,6 +151,7 @@ public:
 
     void open_new_tab();
     void open_new_window(WebView::IsPrivate);
+    void open_little_window(URL::URL const&, WebView::IsPrivate);
     enum class ReopenClosedWindow {
         InNewWindow,
         InTargetWindow,
@@ -217,6 +219,7 @@ public:
 
     QAction* new_tab_action() const { return m_new_tab_action; }
     QAction* new_window_action() const { return m_new_window_action; }
+    QAction* new_little_window_action() const { return m_new_little_window_action; }
     QAction* new_private_window_action() const { return m_new_private_window_action; }
     QAction* reopen_recently_closed_tab_action() const { return m_reopen_recently_closed_tab_action; }
     QAction* search_tabs_action() const { return m_search_tabs_action; }
@@ -448,6 +451,7 @@ private:
 
     QAction* m_new_tab_action { nullptr };
     QAction* m_new_window_action { nullptr };
+    QAction* m_new_little_window_action { nullptr };
     QAction* m_new_private_window_action { nullptr };
     QAction* m_reopen_recently_closed_tab_action { nullptr };
     QAction* m_close_current_tab_action { nullptr };

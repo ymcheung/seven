@@ -179,6 +179,9 @@ public:
 
     WebContentView& view() const { return m_current_tab->view(); }
     WebView::IsPrivate is_private() const { return m_is_private; }
+    bool is_little_window() const { return m_tabs_container->is_little_window(); }
+    bool is_regular_window() const { return !is_little_window() && m_is_popup_window == IsPopupWindow::No; }
+    void enter_little_window(BrowserWindow* source);
     SessionStore& session() const;
     Optional<WebView::HistoryEntry> history_entry_for_url(URL::URL const&) const;
     QIcon favicon_for_unloaded_tab(URL::URL const&, Optional<WebView::HistoryEntry> const&) const;

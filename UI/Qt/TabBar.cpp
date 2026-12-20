@@ -3911,6 +3911,30 @@ void TabWidget::set_new_tab_action(QAction* action)
     connect(m_new_tab_button, &QToolButton::clicked, action, &QAction::trigger);
 }
 
+void TabWidget::set_little_window_action(QAction* action)
+{
+    if (is_little_window() == (action != nullptr))
+        return;
+
+    if (action) {
+        m_open_in_seven_button = new QToolButton(m_tab_bar_row);
+        m_open_in_seven_button->setObjectName("OpenInSeven");
+        m_open_in_seven_button->setDefaultAction(action);
+        m_open_in_seven_button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        m_open_in_seven_button->setIconSize(QSize(14, 14));
+        recreate_icons();
+        m_open_in_seven_button->setAutoRaise(true);
+        m_open_in_seven_button->show();
+    } else {
+        m_open_in_seven_button->defaultAction()->setEnabled(false);
+        m_open_in_seven_button->hide();
+        m_open_in_seven_button->deleteLater();
+        m_open_in_seven_button = nullptr;
+    }
+    m_tab_bar->setVisible(!is_little_window());
+    rebuild_layout();
+}
+
 void TabWidget::set_tab_bar_visible(bool visible)
 {
     if (m_tab_bar_visible == visible)
@@ -4897,10 +4921,10 @@ void TabWidget::rebuild_layout()
 
     // Keep room for the All Tabs button while a picture stands in for it during a sidebar animation.
     auto all_tabs_button_size_policy = m_all_tabs_button->sizePolicy();
-    all_tabs_button_size_policy.setRetainSizeWhenHidden(m_show_all_tabs_button);
+    all_tabs_button_size_policy.setRetainSizeWhenHidden(m_show_all_tabs_button && !is_little_window());
     m_all_tabs_button->setSizePolicy(all_tabs_button_size_policy);
     place_all_tabs_and_sidebar_toggle();
-    m_all_tabs_button->setVisible(m_show_all_tabs_button);
+    m_all_tabs_button->setVisible(m_show_all_tabs_button && !is_little_window());
     if (m_tab_bar->tab_layout() == TabLayout::Horizontal)
         m_vertical_tabs_toggle_button->hide();
 
@@ -4985,7 +5009,7 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
     // NB: The new tab button is placed by place_horizontal_new_tab_button(), as its gap is measured from the last tab
     //     rather than from that tab's room for its foot. The row leaves room for it after the tab bar.
     m_new_tab_button->setParent(m_tab_bar_row);
-    m_new_tab_button->show();
+    m_new_tab_button->setVisible(!is_little_window());
     auto new_tab_button_room = HORIZONTAL_NEW_TAB_BUTTON_GAP - HORIZONTAL_TAB_END_ROOM + HORIZONTAL_NEW_TAB_BUTTON_SIZE + horizontal_tab_strip_drag_space();
     // The Ladybird button comes first after the traffic lights, and first on the strip where the window controls are
     // on the other side. The all-tabs button follows it.
@@ -5002,8 +5026,13 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
         m_tab_bar_row_layout->addWidget(m_window_controls, 0, use_native_macos_window_controls() ? Qt::AlignVCenter : Qt::AlignBottom);
     add_ladybird_buttons();
     m_tab_bar_row_layout->addWidget(m_tab_bar, 0, Qt::AlignBottom);
-    m_tab_bar_row_layout->addSpacing(new_tab_button_room);
+    if (!is_little_window())
+        m_tab_bar_row_layout->addSpacing(new_tab_button_room);
     m_tab_bar_row_layout->addStretch(1);
+    if (is_little_window()) {
+        m_tab_bar_row_layout->addWidget(m_open_in_seven_button, 0, Qt::AlignVCenter);
+        m_tab_bar_row_layout->addSpacing(12);
+    }
     if (!window_controls_on_left())
         m_tab_bar_row_layout->addWidget(m_window_controls, 0, Qt::AlignBottom);
     place_horizontal_new_tab_button();
@@ -5011,7 +5040,7 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
 
 void TabWidget::place_horizontal_new_tab_button()
 {
-    if (m_tab_bar->tab_layout() != TabLayout::Horizontal)
+    if (is_little_window() || m_tab_bar->tab_layout() != TabLayout::Horizontal)
         return;
 
     // The button is centered on the middle of the tabs, like everything else on the strip.
@@ -5570,7 +5599,7 @@ void TabWidget::add_page_to_page_column()
 
 void TabWidget::update_bookmarks_bar_visibility()
 {
-    m_bookmarks_bar->set_suppressed(bookmarks_are_in_sidebar());
+    m_bookmarks_bar->set_suppressed(is_little_window() || bookmarks_are_in_sidebar());
 
     auto index = m_page_column_layout->indexOf(m_bookmarks_bar);
     if (m_bookmarks_bar->shows_over_page() && index != -1)
@@ -5881,6 +5910,8 @@ void TabWidget::recreate_icons()
     update_vertical_tabs_toggle_icon();
     auto activity = ChromeStyle::window_activity(*this);
     m_new_tab_button->setIcon(create_chrome_icon(ChromeIcon::NewTab, Theme::chrome_palette(*this), activity));
+    if (is_little_window())
+        m_open_in_seven_button->setIcon(create_chrome_icon(ChromeIcon::ExternalLink, Theme::chrome_palette(*this), activity));
     m_all_tabs_button->setIcon(create_chrome_icon(ChromeIcon::AllTabs, Theme::chrome_palette(*this), activity));
     m_bookmarks_menu_button->setIcon(create_chrome_icon(ChromeIcon::Bookmarks, Theme::chrome_palette(*this), activity));
     update_window_button_icons();

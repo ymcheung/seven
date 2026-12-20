@@ -71,6 +71,7 @@
 #include <UI/Qt/ExtensionWindow.h>
 #include <UI/Qt/ExternalURLHandler.h>
 #include <UI/Qt/HistoryPage.h>
+#include <UI/Qt/LittleWindow.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/PageCard.h>
 #include <UI/Qt/PictureInPictureWindow.h>
@@ -121,6 +122,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QClipboard>
+#include <QCursor>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -1412,6 +1414,8 @@ Optional<String> Application::system_font_family() const
 BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation, Function<void(BrowserWindow&)> const& arrange)
 {
     auto* window = new BrowserWindow(initial_urls, is_popup_window, is_private, hub_view_id);
+    if (configuration.little)
+        window->enter_little_window(active_window_if_any());
     // NB: The Hub hears of the window once, as it shows, with its tabs and its frame as arrange() left them.
     auto batch = window->batch_reports_to_hub();
 
@@ -1785,7 +1789,7 @@ BrowserWindow* Application::non_private_window_if_any() const
 
 WindowConfiguration Application::configuration_for_new_window() const
 {
-    if (auto* previous_active_window = active_window_if_any(); previous_active_window && previous_active_window->isVisible()) {
+    if (auto* previous_active_window = active_window_if_any(); previous_active_window && previous_active_window->isVisible() && !previous_active_window->is_little_window()) {
         return {
             .x = previous_active_window->pos().x() + new_window_cascade_offset,
             .y = previous_active_window->pos().y() + new_window_cascade_offset,
@@ -1822,6 +1826,21 @@ void Application::open_new_window(WebView::IsPrivate is_private)
 {
     // FIXME: Create a new tab page specific to private windows.
     new_window({ Application::settings().new_tab_page_url() }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private);
+}
+
+void Application::open_little_window(URL::URL const& url, WebView::IsPrivate is_private)
+{
+    auto* screen = QGuiApplication::screenAt(QCursor::pos());
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    auto rect = screen ? little_window_rect(screen->availableGeometry()) : QRect(0, 0, 720, 640);
+    new_window({ url }, {
+        .x = rect.x(),
+        .y = rect.y(),
+        .width = rect.width(),
+        .height = rect.height(),
+        .little = true,
+    }, BrowserWindow::IsPopupWindow::No, is_private);
 }
 
 void Application::restart_private_browsing_session()

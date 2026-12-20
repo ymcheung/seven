@@ -1,5 +1,7 @@
 # Seven release updates
 
+For the compact browser window and its shortcuts, see [Little Window](LittleWindow.md).
+
 Develop on `seven`. Keep `master` available for upstream development history.
 The source of truth for the engine is [upstream.json](upstream.json).
 Use Git 2.56 or a version with `git merge-tree --merge-base`, Python 3.10+

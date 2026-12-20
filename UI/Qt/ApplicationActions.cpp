@@ -83,6 +83,7 @@ QMenuBar* Application::create_application_menu_bar(ForBrowserWindow for_browser_
     auto* file_menu = menu_bar->addMenu("&File");
     file_menu->addAction(m_new_tab_action);
     file_menu->addAction(m_new_window_action);
+    file_menu->addAction(m_new_little_window_action);
     file_menu->addAction(m_new_private_window_action);
     file_menu->addAction(m_reopen_recently_closed_tab_action);
     if (for_browser_window == ForBrowserWindow::Yes) {
@@ -186,6 +187,7 @@ void Application::add_global_application_actions(QWidget& parent)
 {
     parent.addAction(m_new_tab_action);
     parent.addAction(m_new_window_action);
+    parent.addAction(m_new_little_window_action);
     parent.addAction(m_new_private_window_action);
     parent.addAction(m_reopen_recently_closed_tab_action);
     parent.addAction(m_close_current_tab_action);
@@ -245,6 +247,12 @@ void Application::create_application_actions(PageOptions const& options)
 
     m_new_window_action = make_action("New &Window"sv, [this]() { open_new_window(WebView::IsPrivate::No); });
     m_new_window_action->setShortcuts(QKeySequence::keyBindings(QKeySequence::StandardKey::New));
+
+    m_new_little_window_action = make_action("New &Little Window"sv, [this] {
+        auto* source = active_window_if_any();
+        open_little_window(settings().new_tab_page_url(), source ? source->is_private() : WebView::IsPrivate::No);
+    });
+    m_new_little_window_action->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_N));
 
     m_new_private_window_action = make_action("New Pri&vate Window"sv, [this]() { open_new_window(WebView::IsPrivate::Yes); });
     m_new_private_window_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));

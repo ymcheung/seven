@@ -16,6 +16,7 @@
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
+#include <UI/Qt/LittleWindow.h>
 #include <UI/Qt/SystemAppearance.h>
 #if defined(LADYBIRD_QT_HAVE_POSITIONING)
 #    include <UI/Qt/GeolocationProviderQt.h>
@@ -139,7 +140,12 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         Ladybird::SystemAppearance::the().apply_interface_theme(Ladybird::Application::settings().appearance().interface_theme);
         Ladybird::SystemAppearance::the().apply_color_theme(Ladybird::Application::settings().appearance().color_theme);
 
-        app->on_open_file = [&](auto const& file_url) {
+        Ladybird::register_little_window_shortcut(*app->new_little_window_action());
+        app->on_open_file = [&](URL::URL const& file_url) {
+            if (Ladybird::should_open_little_window({ &file_url, 1 }, app->settings().new_tab_page_url(), WebView::NewWindow::No)) {
+                app->open_little_window(file_url, WebView::IsPrivate::No);
+                return;
+            }
             if (auto* window = app->non_private_window_if_any()) {
                 auto& tab = window->new_tab_from_url(file_url, Web::HTML::ActivateTab::Yes, Ladybird::BrowserWindow::TabLocation::end());
                 tab.set_url_is_hidden(false);
@@ -158,6 +164,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
         // NB: A request for a regular tab can arrive while a private window is active.
         app->on_new_tab = [&](auto const& urls) {
+            if (Ladybird::should_open_little_window(urls, app->settings().new_tab_page_url(), WebView::NewWindow::No)) {
+                app->open_little_window(urls.first(), WebView::IsPrivate::No);
+                return;
+            }
             auto* non_private_window = app->non_private_window_if_any();
             if (!non_private_window) {
                 app->new_window(urls);
@@ -185,6 +195,11 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         if (browser_options.new_window == WebView::NewWindow::Private) {
             app->offer_to_restore_unexpectedly_closed_tabs();
             app->on_new_window(browser_options.urls, WebView::IsPrivate::Yes);
+        } else if (!browser_options.raw_urls.is_empty()
+            && !Ladybird::Application::session_store(WebView::IsPrivate::No).follows_restart()
+            && Ladybird::should_open_little_window(browser_options.urls, app->settings().new_tab_page_url(), browser_options.new_window)) {
+            app->open_little_window(browser_options.urls.first(), WebView::IsPrivate::No);
+            app->offer_to_restore_unexpectedly_closed_tabs();
         } else if (restored_window) {
             // A whole restored session replaces the usual startup tab, so only the URLs the user passed open with it.
             // With only pinned tabs restored, the usual startup tabs open after them. A restart passes on the URLs
