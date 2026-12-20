@@ -50,6 +50,7 @@ set(TEST_SOURCES
     TestSessionHistorySnapshotStorage.cpp
     TestSessionStore.cpp
     TestSiteSettingsPopover.cpp
+    TestSpaces.cpp
     TestStringUtils.cpp
     TestTabBar.cpp
     TestWebCompatReportReview.cpp

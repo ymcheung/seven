@@ -17,6 +17,7 @@
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/LittleWindow.h>
+#include <UI/Qt/Spaces.h>
 #include <UI/Qt/SystemAppearance.h>
 #if defined(LADYBIRD_QT_HAVE_POSITIONING)
 #    include <UI/Qt/GeolocationProviderQt.h>
@@ -164,6 +165,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
         // NB: A request for a regular tab can arrive while a private window is active.
         app->on_new_tab = [&](auto const& urls) {
+            if (Ladybird::handle_space_request(urls))
+                return;
             if (Ladybird::should_open_little_window(urls, app->settings().new_tab_page_url(), WebView::NewWindow::No)) {
                 app->open_little_window(urls.first(), WebView::IsPrivate::No);
                 return;
@@ -195,6 +198,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         if (browser_options.new_window == WebView::NewWindow::Private) {
             app->offer_to_restore_unexpectedly_closed_tabs();
             app->on_new_window(browser_options.urls, WebView::IsPrivate::Yes);
+        } else if (Ladybird::handle_space_request(browser_options.urls)) {
+            app->offer_to_restore_unexpectedly_closed_tabs();
         } else if (!browser_options.raw_urls.is_empty()
             && !Ladybird::Application::session_store(WebView::IsPrivate::No).follows_restart()
             && Ladybird::should_open_little_window(browser_options.urls, app->settings().new_tab_page_url(), browser_options.new_window)) {

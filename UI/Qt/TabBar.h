@@ -317,6 +317,8 @@ private:
     QObject* m_strip_drag_cancellation_filter { nullptr };
 };
 
+class SpaceBar;
+
 class TabWidget final : public QWidget {
     Q_OBJECT
 
@@ -324,6 +326,8 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     TabWidget(WebView::IsPrivate, QWidget* parent);
+    void set_space_bar(SpaceBar*);
+    SpaceBar* space_bar() const { return m_space_bar; }
 
     LadybirdButton& ladybird_button() const { return *m_ladybird_button; }
 
@@ -518,6 +522,7 @@ private:
     bool m_toolbar_follows_page_column { false };
     QWidget* m_tab_bar_row { nullptr };
     QWidget* m_vertical_tabs_reserved_space { nullptr };
+    SpaceBar* m_space_bar { nullptr };
     QWidget* m_vertical_tab_bar_column { nullptr };
     QWidget* m_vertical_tabs_content_separator { nullptr };
     QWidget* m_collapsed_sidebar_top_edge { nullptr };

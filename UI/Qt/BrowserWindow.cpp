@@ -34,6 +34,7 @@
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/SessionStore.h>
+#include <UI/Qt/Spaces.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
 #if defined(AK_OS_MACOS)
@@ -406,15 +407,22 @@ static QIcon const& app_icon(WebView::IsPrivate is_private)
     return cached_icon;
 }
 
-BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, Optional<SessionWindowId> restored_session_window_id)
+BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, Optional<SessionWindowId> restored_session_window_id, u32 space_id)
     : WebView::SettingsObserver(Application::settings())
     , HubWindow(static_cast<QWidget&>(*this))
     , m_is_private(is_private)
+    , m_space_id(space_id)
     , m_tabs_container(new TabWidget(is_private, this))
     , m_is_popup_window(is_popup_window)
 {
     // NB: The toolbar is made before the rest of the window, so it learns of the session's downloads once it is all here.
     toolbar().update_downloads_button();
+
+    if (auto* spaces = Application::the().spaces(); spaces && is_private == WebView::IsPrivate::No && is_popup_window == IsPopupWindow::No) {
+        if (!spaces->find(spaces->profile(), space_id).has_value())
+            m_space_id = 0;
+        m_tabs_container->set_space_bar(new SpaceBar(*this, *spaces));
+    }
 
     // A restored window keeps the session row the store re-adopted for it.
     if (restored_session_window_id.has_value())
@@ -698,6 +706,9 @@ void BrowserWindow::initialize_window_context_menu()
     QObject::connect(new_tab_action, &QAction::triggered, this, [this] {
         open_new_tab();
     });
+
+    if (auto* bar = m_tabs_container->space_bar())
+        m_window_context_menu->addAction("New &Space...", bar, [bar] { bar->edit_space(true); });
 
     m_reopen_closed_tab_action = m_window_context_menu->addAction("&Reopen Closed Tab");
     QObject::connect(m_reopen_closed_tab_action, &QAction::triggered, this, [this] {
@@ -1693,7 +1704,7 @@ void BrowserWindow::activate_first_unpinned_tab()
 
 void BrowserWindow::register_window_with_session_store()
 {
-    if (auto session_window_id = session().window_opened(); session_window_id.is_error())
+    if (auto session_window_id = session().window_opened(m_space_id); session_window_id.is_error())
         dbgln("Unable to register the new window with the session store: {}", session_window_id.error());
     else
         m_session_window_id = session_window_id.value();

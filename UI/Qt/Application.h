@@ -49,6 +49,7 @@ class CompositorLayersWindow;
 class ExtensionWindow;
 class ProcessManagerWindow;
 class SoftwareUpdater;
+class SpaceStore;
 class WebContentView;
 
 struct WindowConfiguration {
@@ -58,6 +59,7 @@ struct WindowConfiguration {
     Optional<Web::DevicePixels> height {};
     Optional<bool> maximized {};
     bool little { false };
+    u32 space_id { 0 };
 };
 
 enum class ShowWindow {
@@ -137,6 +139,7 @@ public:
     // A page's initial navigation, when there is one, starts in place of the first initial URL.
     BrowserWindow& new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {}, Function<void(BrowserWindow&)> const& arrange = {});
     WindowConfiguration configuration_for_new_window() const;
+    SpaceStore* spaces() const { return m_spaces.ptr(); }
     void open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate, Web::HTML::ActivateTab);
     // Does a request of extensions for the tabs and windows, and answers it once it did, after the windows that changed
     // reported to the Hub.
@@ -423,6 +426,7 @@ private:
 #if defined(LADYBIRD_HAS_SPARKLE)
     OwnPtr<SoftwareUpdater> m_software_updater;
 #endif
+    OwnPtr<SpaceStore> m_spaces;
     OwnPtr<SessionStore> m_session_store;
     OwnPtr<SessionStore> m_private_session_store;
     OwnPtr<WebView::FaviconStore> m_favicon_store;

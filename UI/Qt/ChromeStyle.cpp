@@ -1154,6 +1154,17 @@ QWidget#LadybirdVerticalTabBar {{
     border-right: 1px solid {7};
 }}
 
+QWidget#SidebarSpaces QToolButton {{
+    color: {4};
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+}}
+
+QWidget#SidebarSpaces QToolButton:hover {{
+    background: {1};
+}}
+
 QWidget#LadybirdVerticalTabBar[verticalTabsPosition="right"] {{
     border-right: 0;
     border-left: 1px solid {7};

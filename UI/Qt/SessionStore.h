@@ -93,6 +93,7 @@ struct RestoredSessionTab {
 
 // A window that startup recovery kept open for the frontend to show, with its tabs in order.
 struct RestoredSessionWindow {
+    u32 space_id { 0 };
     SessionWindowId window_id { 0 };
     Vector<RestoredSessionTab> tabs;
     i64 active_tab_index { 0 };
@@ -169,7 +170,7 @@ public:
 
     ~SessionStore();
 
-    ErrorOr<SessionWindowId> window_opened();
+    ErrorOr<SessionWindowId> window_opened(u32 space_id = 0);
     ErrorOr<void> window_closing(WindowClosing);
     void window_detached(SessionWindowId);
     void window_activated(SessionWindowId);
@@ -425,6 +426,7 @@ private:
     };
 
     struct RecoveredWindow {
+        u32 space_id { 0 };
         SessionWindowId id { 0 };
         Vector<RecoveredTab> tabs;
         i64 active_tab_index { 0 };
@@ -443,7 +445,7 @@ private:
         static ErrorOr<Database::MigrationOutcome> migrate_schema(Database::Database&, Database::MigrationMode);
         static ErrorOr<PersistedStorage> create(Database::Database&);
 
-        ErrorOr<void> insert_open_window(SessionWindowId);
+        ErrorOr<void> insert_open_window(SessionWindowId, u32 space_id);
         // Whether the closed unit a reopened tab came from is gone, with no tabs left in it.
         ErrorOr<bool> open_tab(OpenTabWrite const&);
         ErrorOr<void> flush_tab(TabWrite const&);

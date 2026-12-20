@@ -174,7 +174,8 @@ public:
         int m_index { 0 };
     };
 
-    BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window = IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, Optional<SessionWindowId> restored_session_window_id = {});
+    BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window = IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, Optional<SessionWindowId> restored_session_window_id = {}, u32 space_id = 0);
+    u32 space_id() const { return m_space_id; }
     virtual ~BrowserWindow() override;
 
     WebContentView& view() const { return m_current_tab->view(); }
@@ -404,6 +405,7 @@ private:
 
     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };
 
+    u32 m_space_id { 0 };
     TabWidget* m_tabs_container { nullptr };
     Tab* m_current_tab { nullptr };
 

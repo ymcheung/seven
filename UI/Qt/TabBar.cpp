@@ -34,6 +34,7 @@
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/Motion.h>
 #include <UI/Qt/Popover.h>
+#include <UI/Qt/Spaces.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/TabBar.h>
@@ -4488,6 +4489,14 @@ bool TabWidget::eventFilter(QObject* watched, QEvent* event)
     if (watched == m_tab_bar && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
         place_horizontal_new_tab_button();
 
+    if (event->type() == QEvent::Wheel && m_space_bar && m_space_bar->isVisible() && (watched == m_tab_bar || watched == m_vertical_tab_bar_column)) {
+        auto& wheel = *static_cast<QWheelEvent*>(event);
+        if (m_space_bar->swipe(wheel)) {
+            wheel.accept();
+            return true;
+        }
+    }
+
     if (watched == m_vertical_tab_bar_column && event->type() == QEvent::Resize)
         place_sidebar_toggle_in_corner();
 
@@ -5388,6 +5397,13 @@ void TabWidget::place_toolbar_sidebar_buttons()
     slot.show();
 }
 
+void TabWidget::set_space_bar(SpaceBar* bar)
+{
+    m_space_bar = bar;
+    bar->setParent(m_vertical_tab_bar_column);
+    rebuild_layout();
+}
+
 void TabWidget::rebuild_layout_for_vertical_tabs()
 {
     update_vertical_tabs_toggle_icon();
@@ -5504,6 +5520,9 @@ void TabWidget::rebuild_layout_for_vertical_tabs()
     m_vertical_tab_bar_column_layout->addWidget(m_new_tab_button, 0, vertical_tabs_are_on_right() ? Qt::AlignRight : Qt::AlignLeft);
     m_vertical_tab_bar_column_layout->addStretch(1);
 
+    if (m_space_bar)
+        m_vertical_tab_bar_column_layout->addWidget(m_space_bar);
+
     // The toolbar's other buttons sit at the bottom of the sidebar that holds it.
     if (m_vertical_tabs_expanded && toolbar_is_in_sidebar() && !toggle_moves_toolbar()) {
         m_vertical_tab_bar_column_layout->addWidget(&m_toolbar->sidebar_footer());
@@ -5523,6 +5542,15 @@ void TabWidget::paint_vertical_tabs_column()
 
     auto const& chrome = Theme::chrome(*this);
     auto column_rect = m_vertical_tab_bar_column->rect();
+    if (m_space_bar) {
+        auto tint = m_space_bar->accent();
+        QLinearGradient gradient(column_rect.topLeft(), column_rect.bottomLeft());
+        tint.setAlpha(8);
+        gradient.setColorAt(0, tint);
+        tint.setAlpha(42);
+        gradient.setColorAt(1, tint);
+        painter.fillRect(column_rect, gradient);
+    }
     auto page_edge_x = vertical_tabs_are_on_right() ? column_rect.left() : column_rect.right();
 
     // NB: While the sidebar opens or closes, its top row turns between its own color and the toolbar's, which the
