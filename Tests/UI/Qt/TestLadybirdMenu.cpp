@@ -6,11 +6,39 @@
 
 #include <LibTest/TestCase.h>
 #include <LibWebView/HistoryStore.h>
+#include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/Menu.h>
 
 #include <QAction>
+#include <QApplication>
 #include <QMenu>
 #include <QPushButton>
+#include <QStyle>
+
+#if defined(AK_OS_WINDOWS)
+TEST_CASE(rounded_menus_use_transparent_popup_windows)
+{
+    auto const previous_style = QApplication::style()->name();
+    Ladybird::ChromeStyle::install_application_style();
+
+    QMenu menu;
+    auto* submenu = menu.addMenu("More");
+    submenu->addAction("Item");
+    for (auto* popup : { &menu, submenu }) {
+        popup->ensurePolished();
+        EXPECT(popup->windowType() == Qt::Popup);
+        // The offscreen platform honors translucency even on a framed window, unlike Windows.
+        EXPECT(popup->windowFlags().testFlag(Qt::FramelessWindowHint));
+        EXPECT(popup->windowFlags().testFlag(Qt::NoDropShadowWindowHint));
+        popup->resize(popup->sizeHint());
+        auto image = popup->grab().toImage();
+        EXPECT_EQ(image.pixelColor(0, 0).alpha(), 0);
+        EXPECT_EQ(image.pixelColor(image.rect().center()).alpha(), 255);
+    }
+
+    QApplication::setStyle(previous_style);
+}
+#endif
 
 TEST_CASE(zoom_percentage_updates_while_menu_is_open)
 {
