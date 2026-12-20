@@ -599,8 +599,54 @@ def check_proxy_pairing(binary, root):
     print("PASS: a configured proxy stops discovery without offering a device or saving preferences")
 
 
+def select_avatar(script, label, emoji):
+    click(script, "#change-avatar")
+    assert script("return document.querySelectorAll('#profile-avatar-options button').length === 10")
+    click(script, f'#profile-avatar-options button[aria-label="{label}"]')
+    wait_for(script, "document.querySelector('#profile-list .profile-icon').textContent === arguments[0]", emoji)
+    assert script("return !document.querySelector('#profile-avatar-dialog').open")
+
+
+def check_profile_permissions(binary, root):
+    with settings(binary, root, "work") as member:
+        profile = native(member, "loadProfiles", None, "profiles")
+        assert profile["current"] == "work" and profile["isAdmin"] is False
+        assert profile["names"] == [] and "avatars" not in profile and not profile["avatar"]
+        select_avatar(member, "Heart-eyes cat", "😻")
+        for invalid in ("dog", {"profile": "personal", "avatar": "😾"}):
+            rejected = native(member, "setProfileAvatar", invalid, "profiles")
+            assert rejected["error"] and rejected["avatar"] == "😻" and "avatars" not in rejected
+        assert member("""
+            return document.querySelector('#profile-list').children.length === 1
+                && !document.querySelector('#create-profile-form').getClientRects().length
+                && document.querySelector('#profile-name').disabled
+                && !document.querySelector('#tab-profiles').textContent.includes('personal')
+        """)
+        for action in ("createProfile", "openProfile"):
+            existing = native(member, action, "personal", "profiles")
+            missing = native(member, action, "unknown", "profiles")
+            assert existing == missing and existing["error"] and not existing["names"]
+        member("location.hash = 'clearBrowsingData'")
+        wait_for(member, "document.querySelector('#browsing-data-settings-dialog').open")
+        for option in ("history", "download-history", "cached-files"):
+            assert member("""
+                const input = document.querySelector('#clear-browsing-data-' + arguments[0]);
+                return !input.disabled && input.checked && input.getClientRects().length > 0;
+            """, option)
+        member("""
+            document.addEventListener('WebUIMessage', ({ detail }) => {
+                if (detail.name === 'clearedBrowsingData') window.dataCleared = true;
+            });
+        """)
+        click(member, "#clear-browsing-data-remove-data")
+        wait_for(member, "window.dataCleared && !document.querySelector('#browsing-data-settings-dialog').open")
+    print("PASS: standard profile can clear its browsing data without listing, opening or creating other profiles")
+
+
 def run_test(binary, root, peer_root, test_peer):
     with settings(binary, root, "personal") as first:
+        assert native(first, "loadProfiles", None, "profiles")["isAdmin"] is True
+        select_avatar(first, "Smiling cat", "😸")
         first("""
             const field = document.querySelector('#profile-name');
             field.value = 'work';
@@ -613,7 +659,17 @@ def run_test(binary, root, peer_root, test_peer):
         assert first("return document.activeElement.id === 'find-peers'")
         original, saved, undo_id = check_native_sync(first)
 
+    check_profile_permissions(binary, root)
     with settings(binary, root, "personal") as first:
+        profile = native(first, "loadProfiles", None, "profiles")
+        assert profile["isAdmin"] and set(profile["names"]) == {"personal", "work"}
+        assert profile["avatar"] == "😸" and profile["avatars"] == {"work": "😻"}
+        assert first("return Array.from(document.querySelectorAll('#profile-list .profile-icon'), icon => icon.textContent)") == ["😸", "😻"]
+        click(first, "#change-avatar")
+        assert first("return document.activeElement.getAttribute('aria-pressed') === 'true'")
+        click(first, "#reset-avatar")
+        wait_for(first, "document.querySelector('#profile-list .profile-icon').textContent === 'P'")
+        print("PASS: cat avatars persist per profile, survive browsing data cleanup and can be reset")
         assert preferences(first) == saved, "Synced preferences did not survive restart"
         assert menu_bar(first) is False, "The local menu bar did not survive restart"
         menu_bar(first, True)

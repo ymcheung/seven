@@ -33,6 +33,7 @@
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/PermissionManager.h>
+#include <LibWebView/ProfileAccess.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/SearchEngine.h>
 #include <LibWebView/WebContentClient.h>
@@ -109,7 +110,7 @@ static JsonValue sync_preferences(JsonValue const& settings)
     return result;
 }
 
-static ErrorOr<void> write_sync_json_atomically(ByteString const& path, JsonValue const& value)
+static ErrorOr<void> write_json_atomically(ByteString const& path, JsonValue const& value)
 {
     auto directory = TRY(Core::Directory::create(LexicalPath { path }.parent(), Core::Directory::CreateDirectories::Yes));
     auto temporary_path = ByteString::formatted("{}.{}", path, generate_random_uuid());
@@ -148,6 +149,33 @@ static ErrorOr<void> write_sync_json_atomically(ByteString const& path, JsonValu
     return {};
 }
 
+static bool is_profile_avatar(JsonValue const& avatar)
+{
+    return avatar.is_string() && avatar.as_string().is_one_of(""sv, "🐱"sv, "😺"sv, "😸"sv, "😹"sv, "😻"sv, "😼"sv, "😽"sv, "🙀"sv, "😿"sv, "😾"sv);
+}
+
+static ByteString avatar_path(StringView config_directory)
+{
+    return LexicalPath::join(config_directory, "Avatar.json"sv).string();
+}
+
+static String read_profile_avatar(StringView config_directory)
+{
+    auto file = Core::File::open(avatar_path(config_directory), Core::File::OpenMode::Read | Core::File::OpenMode::NoFollow);
+    if (file.is_error())
+        return {};
+    auto status = file.value()->stat();
+    if (status.is_error() || !S_ISREG(status.value().st_mode) || status.value().st_size > 32)
+        return {};
+    auto bytes = file.value()->read_until_eof();
+    if (bytes.is_error())
+        return {};
+    auto avatar = JsonValue::from_string(bytes.value());
+    if (avatar.is_error() || !is_profile_avatar(avatar.value()))
+        return {};
+    return avatar.value().as_string();
+}
+
 struct SyncSnapshot {
     String id;
     i64 time;
@@ -180,7 +208,7 @@ static ErrorOr<void> save_sync_history(Vector<SyncSnapshot> const& history)
     JsonObject file;
     file.set("version"sv, 2);
     file.set("entries"sv, serialize_sync_history(history));
-    return write_sync_json_atomically(sync_history_path(), file);
+    return write_json_atomically(sync_history_path(), file);
 }
 
 static ErrorOr<Vector<SyncSnapshot>> read_sync_history()
@@ -346,6 +374,17 @@ void SettingsUI::register_interfaces()
     s_profile_settings_pages->remove_all_matching([](auto const& page) { return page.is_null(); });
     s_profile_settings_pages->append(make_weak_ptr<SettingsUI>());
     register_interface("loadProfiles"sv, [this](auto const& data) { load_profiles(data); });
+    register_interface("setProfileAvatar"sv, [this](auto const& avatar) {
+        JsonObject result;
+        if (!is_profile_avatar(avatar))
+            result.set("error"sv, "Choose an available profile avatar."sv);
+        else if (auto saved = write_json_atomically(avatar_path(Application::profile().paths().config), avatar); saved.is_error())
+            result.set("error"sv, "Could not save your avatar. Try again."sv);
+        bool saved = !result.has("error"sv);
+        send_profiles(move(result));
+        if (saved)
+            broadcast_profiles_change();
+    });
     register_interface("createProfile"sv, [this](auto const& data) { create_profile(data); });
     register_interface("openProfile"sv, [this](auto const& data) { open_profile(data); });
     register_interface("createProfileSync"sv, [this](auto const& data) { create_profile_sync(data); });
@@ -586,7 +625,10 @@ void SettingsUI::send_profiles(JsonObject data)
 {
     auto const& profile = Application::profile();
     data.set("current"sv, profile.display_name());
+    data.set("avatar"sv, read_profile_avatar(profile.paths().config));
     data.set("temporary"sv, profile.is_temporary());
+    auto admin = is_profile_admin(profile);
+    data.set("isAdmin"sv, admin);
 
     auto report_error = [&](Error const& error) {
         if (!data.has("error"sv))
@@ -594,16 +636,28 @@ void SettingsUI::send_profiles(JsonObject data)
     };
 
     JsonArray names;
-    auto roots = Profile::standard_roots();
-    if (roots.is_error()) {
-        report_error(roots.error());
-    } else {
-        auto profiles = Profile::named_profiles(roots.value());
-        if (profiles.is_error())
-            report_error(profiles.error());
-        else
-            for (auto const& name : profiles.value())
-                names.must_append(name.view());
+    if (admin) {
+        auto roots = Profile::standard_roots();
+        if (roots.is_error()) {
+            report_error(roots.error());
+        } else {
+            auto profiles = Profile::named_profiles(roots.value());
+            if (profiles.is_error())
+                report_error(profiles.error());
+            else {
+                JsonObject avatars;
+                for (auto const& name : profiles.value()) {
+                    names.must_append(name.view());
+                    if (name == profile.identifier())
+                        continue;
+                    auto config = LexicalPath::join(roots.value().config, "Ladybird"sv, "Profiles"sv, name).string();
+                    auto avatar = read_profile_avatar(config);
+                    if (!avatar.is_empty())
+                        avatars.set(name.view(), move(avatar));
+                }
+                data.set("avatars"sv, move(avatars));
+            }
+        }
     }
     data.set("names"sv, move(names));
 
@@ -638,6 +692,8 @@ void SettingsUI::create_profile(JsonValue const& data)
 {
     JsonObject result;
     auto create = [&]() -> ErrorOr<void> {
+        if (!is_profile_admin(Application::profile()))
+            return Error::from_string_literal("Profile management is unavailable");
         if (!data.is_string())
             return Error::from_string_literal("A profile name is required");
         auto roots = TRY(Profile::standard_roots());
@@ -658,6 +714,8 @@ void SettingsUI::open_profile(JsonValue const& data)
 {
     JsonObject result;
     auto open = [&]() -> ErrorOr<void> {
+        if (!is_profile_admin(Application::profile()))
+            return Error::from_string_literal("Profile management is unavailable");
         if (!data.is_string() || !Profile::is_valid_name(data.as_string()))
             return Error::from_string_literal("A valid profile name is required");
         auto roots = TRY(Profile::standard_roots());
@@ -897,7 +955,7 @@ void SettingsUI::change_sync_preferences(JsonValue const& data, bool restore)
         for (auto const& rule : s_sync_preference_rules)
             merged_settings.as_object().get_object(rule.group)->set(rule.key, values.as_object().get_object(rule.group)->get(rule.key).value());
         auto path = LexicalPath::join(Application::profile().paths().config, "Settings.json"sv).string();
-        TRY(write_sync_json_atomically(path, merged_settings));
+        TRY(write_json_atomically(path, merged_settings));
         settings.replace_with_json(merged_settings, Settings::PersistChange::No);
         if (settings.on_persist)
             settings.on_persist(merged_settings);

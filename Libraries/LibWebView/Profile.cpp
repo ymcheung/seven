@@ -13,9 +13,18 @@
 #include <AK/String.h>
 #include <LibCore/Directory.h>
 #include <LibCore/StandardPaths.h>
+#include <LibCore/System.h>
 #include <LibCrypto/Hash/Hash.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibWebView/Profile.h>
+#include <LibWebView/ProfileAccess.h>
+
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#elif defined(AK_OS_LINUX)
+#    include <fcntl.h>
+#    include <sys/stat.h>
+#endif
 
 namespace WebView {
 
@@ -98,6 +107,98 @@ ByteString Profile::routing_identifier(StringView canonical_profile_root)
     return encode_hex(digest.bytes().slice(0, 16));
 }
 
+static constexpr auto admin_file_name = ".administrator"sv;
+
+bool is_profile_admin(Profile const& profile)
+{
+    if (profile.kind() != Profile::Kind::Named)
+        return profile.kind() == Profile::Kind::Legacy;
+
+    auto path = LexicalPath(profile.paths().data).parent().append(admin_file_name).string();
+    auto file = Core::File::open(path, Core::File::OpenMode::Read | Core::File::OpenMode::NoFollow);
+    if (file.is_error())
+        return false;
+    auto stat = file.value()->stat();
+    if (stat.is_error() || !S_ISREG(stat.value().st_mode) || stat.value().st_size != static_cast<off_t>(profile.identifier().length()))
+        return false;
+    auto bytes = file.value()->read_until_eof();
+    return !bytes.is_error() && StringView { bytes.value() } == profile.identifier();
+}
+
+static Optional<u64> profile_creation_time(ByteString const& path)
+{
+#if defined(AK_OS_WINDOWS)
+    auto wide_path = to_wide_string(path);
+    WIN32_FILE_ATTRIBUTE_DATA data {};
+    if (wide_path.is_error() || !GetFileAttributesExW(wide_path.value().data(), GetFileExInfoStandard, &data))
+        return {};
+    return (static_cast<u64>(data.ftCreationTime.dwHighDateTime) << 32) | data.ftCreationTime.dwLowDateTime;
+#elif defined(AK_OS_MACOS)
+    auto info = Core::System::stat(path);
+    if (info.is_error())
+        return {};
+    auto time = info.value().st_birthtimespec;
+    return static_cast<u64>(time.tv_sec) * 1'000'000'000 + time.tv_nsec;
+#elif defined(AK_OS_LINUX) && defined(STATX_BTIME)
+    struct statx info {};
+    if (statx(AT_FDCWD, path.characters(), AT_SYMLINK_NOFOLLOW, STATX_BTIME, &info) != 0 || !(info.stx_mask & STATX_BTIME))
+        return {};
+    return static_cast<u64>(info.stx_btime.tv_sec) * 1'000'000'000 + info.stx_btime.tv_nsec;
+#else
+    (void)path;
+    return {};
+#endif
+}
+
+// An empty marker leaves administration unassigned when an older installation
+// has no unambiguous first profile. Never promote a different profile on restart.
+static ErrorOr<ByteString> initial_admin(ProfileRoots const& roots, ByteString const& first)
+{
+    auto names = TRY(Profile::named_profiles(roots));
+    if (names.is_empty())
+        return first;
+    if (names.size() == 1)
+        return names.first();
+    ByteString selected;
+    Optional<u64> oldest;
+    for (auto const& name : names) {
+        auto created = profile_creation_time(profile_path(roots.data, name));
+        if (!created.has_value() || *created == 0)
+            return ByteString {};
+        if (!oldest.has_value() || *created < *oldest) {
+            selected = name;
+            oldest = created;
+        } else if (*created == *oldest) {
+            selected = {};
+        }
+    }
+    return selected;
+}
+
+static ErrorOr<NonnullOwnPtr<Core::File>> lock_profile_metadata(StringView, StringView);
+
+static ErrorOr<void> initialize_named_profile(ProfileRoots const& roots, ByteString const& identifier, ProfilePaths const& paths)
+{
+    auto directory = LexicalPath(paths.data).parent().string();
+    auto marker = LexicalPath::join(directory, admin_file_name).string();
+    if (FileSystem::exists(marker))
+        return create_profile_directories(paths);
+
+    TRY(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes, 0700));
+    auto lock = TRY(lock_profile_metadata(directory, ".administrator.lock"sv));
+    if (FileSystem::exists(marker))
+        return create_profile_directories(paths);
+
+    auto admin = TRY(initial_admin(roots, identifier));
+    TRY(create_profile_directories(paths));
+    auto temporary_path = ByteString::formatted("{}.{}", marker, generate_random_uuid());
+    auto file = TRY(Core::File::open(temporary_path, Core::File::OpenMode::Write | Core::File::OpenMode::MustBeNew, 0600));
+    ScopeGuard cleanup = [&] { (void)FileSystem::remove(temporary_path, FileSystem::RecursionMode::Disallowed); };
+    TRY(file->write_until_depleted(admin.bytes()));
+    file->close();
+    return FileSystem::rename_without_replacing(marker, temporary_path);
+}
+
 ErrorOr<Profile> Profile::create(ProfileSelection const& selection, ProfileRoots const& roots)
 {
     auto selector_count = static_cast<unsigned>(selection.name.has_value())
@@ -160,7 +261,7 @@ ErrorOr<Profile> Profile::create(ProfileSelection const& selection, ProfileRoots
         .identity = profile_path(roots.data, identifier),
     };
 
-    TRY(create_profile_directories(paths));
+    TRY(initialize_named_profile(roots, identifier, paths));
     paths.identity = TRY(FileSystem::real_path(paths.identity));
     return Profile { move(identifier), move(paths) };
 }

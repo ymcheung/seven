@@ -934,9 +934,59 @@
                 min-width: 0;
             }
 
-            #current-profile {
-                min-width: 0;
-                overflow-wrap: anywhere;
+            .profile-icon {
+                display: grid;
+                place-items: center;
+                flex: 0 0 34px;
+                height: 34px;
+                border-radius: 50%;
+                background: color-mix(in srgb, var(--accent) 16%, transparent);
+                font-weight: 600;
+                font-size: 15px;
+            }
+
+            .profile-icon.cat {
+                font-size: 23px;
+                font-weight: normal;
+            }
+
+            #profile-avatar-dialog {
+                max-width: 344px;
+            }
+
+            #profile-avatar-options {
+                display: grid;
+                grid-template-columns: repeat(5, minmax(0, 1fr));
+                gap: 8px;
+                padding: 2px 20px 20px;
+            }
+
+            #profile-avatar-options button {
+                display: grid;
+                place-items: center;
+                aspect-ratio: 1;
+                padding: 0;
+                border: none;
+                border-radius: 50%;
+                background: transparent;
+                color: var(--text);
+                font-size: 30px;
+                line-height: 1;
+                cursor: pointer;
+            }
+
+            #profile-avatar-options button:hover {
+                background: var(--separator-soft);
+            }
+
+            #profile-avatar-options button[aria-pressed="true"] {
+                background: color-mix(in srgb, var(--accent) 16%, transparent);
+                box-shadow: inset 0 0 0 2px var(--accent);
+            }
+
+            #profile-avatar-options button:focus-visible {
+                outline: 2px solid var(--text);
+                outline-offset: 2px;
             }
 
             #profile-list button,
@@ -1111,7 +1161,7 @@
                 <button id="tab-button-blocking" class="tab-button" data-tab="blocking" role="tab">
                     Content blocking
                 </button>
-                <button id="tab-button-profiles" class="tab-button" data-tab="profiles" role="tab">Profiles</button>
+                <button id="tab-button-profiles" class="tab-button" data-tab="profiles" role="tab">Profile</button>
                 <button id="tab-button-feedback" class="tab-button" data-tab="feedback" role="tab">Feedback</button>
                 <button id="tab-button-advanced" class="tab-button" data-tab="advanced" role="tab">Advanced</button>
             </div>
@@ -1691,22 +1741,27 @@
                 </div>
             </div>
 
-            <div class="tab-panel" id="tab-profiles" data-title="Profiles">
-                <h3 class="card-title">Profiles on this machine</h3>
+            <div class="tab-panel" id="tab-profiles" data-title="Profile">
+                <h3 class="card-title" id="profile-heading">Your profile</h3>
                 <div class="card">
                     <div class="card-body">
                         <div class="card-group">
-                            <div id="profile-list" class="boxed-list" role="list" aria-label="Profiles">
+                            <div id="profile-list" class="boxed-list" role="list" aria-labelledby="profile-heading">
                                 <div role="listitem">
-                                    <span class="item-name" id="current-profile">Loading?</span>
-                                    <span class="description">Current profile</span>
+                                    <span class="item-name">
+                                        <span id="current-profile">Loading…</span>
+                                        <span id="profile-role" class="description"></span>
+                                    </span>
+                                    <button id="change-avatar" class="secondary-button" aria-haspopup="dialog" disabled>
+                                        Change avatar
+                                    </button>
                                 </div>
                             </div>
                             <p id="profile-temporary-note" class="description" hidden>
                                 This is a temporary profile. Sync is unavailable.
                             </p>
                         </div>
-                        <form id="create-profile-form" class="card-group">
+                        <form id="create-profile-form" class="card-group hidden" hidden>
                             <label for="profile-name">New profile name</label>
                             <div class="profile-create-controls">
                                 <input
@@ -1968,6 +2023,17 @@
                 </div>
             </div>
         </main>
+
+        <dialog id="profile-avatar-dialog" aria-labelledby="profile-avatar-title" closedby="any">
+            <div class="dialog-header">
+                <h3 id="profile-avatar-title" class="dialog-title">Choose your avatar</h3>
+                <button id="close-avatar" class="close-button dialog-button" aria-label="Close">&times;</button>
+            </div>
+            <div id="profile-avatar-options"></div>
+            <div class="dialog-footer">
+                <button id="reset-avatar" class="secondary-button">Use initial</button>
+            </div>
+        </dialog>
 
         <dialog
             id="delete-profile-sync-dialog"
