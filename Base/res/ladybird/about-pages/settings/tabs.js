@@ -52,7 +52,7 @@ const loadSettings = settings => {
     const discardMinutes = String(TAB_SETTINGS.discardHiddenTabsAfterMinutes ?? 120);
     // A value set outside this page, such as in the settings file, gets an option of its own, so the menu shows it.
     if (![...discardHiddenTabsAfter.options].some(option => option.value === discardMinutes)) {
-        discardHiddenTabsAfter.add(new Option(`After ${discardMinutes} minutes`, discardMinutes));
+        discardHiddenTabsAfter.add(new Option(translateUI("After %1 minutes", discardMinutes), discardMinutes));
     }
     discardHiddenTabsAfter.value = discardMinutes;
     tabProcesses.value = TAB_SETTINGS.tabProcesses || "perOrigin";

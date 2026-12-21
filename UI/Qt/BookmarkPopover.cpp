@@ -10,6 +10,7 @@
 #include <UI/Qt/BookmarkPopover.h>
 #include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/InterfaceLanguage.h>
 #include <UI/Qt/StringUtils.h>
 
 #include <QComboBox>
@@ -61,7 +62,7 @@ static size_t item_count_in_folder(ReadonlySpan<BookmarkItem> items, Optional<St
 BookmarkPopover::BookmarkPopover(QWidget* parent)
     : Popover(parent)
 {
-    setAccessibleName("Bookmark");
+    setAccessibleName(ui_text("Bookmark"));
     card().setObjectName("LadybirdBookmarkPopover");
     card().setFixedWidth(POPOVER_WIDTH);
 
@@ -92,17 +93,17 @@ BookmarkPopover::BookmarkPopover(QWidget* parent)
     m_name_field->setObjectName("LadybirdBookmarkPopoverName");
     // NB: The style sheet draws the field's focus, so the native focus ring isn't drawn over it.
     m_name_field->setAttribute(Qt::WA_MacShowFocusRect, false);
-    m_name_field->setAccessibleName("Name");
+    m_name_field->setAccessibleName(ui_text("Name"));
     QObject::connect(m_name_field, &QLineEdit::returnPressed, this, [this] { close(); });
-    add_field("Name", m_name_field);
+    add_field(ui_text("Name"), m_name_field);
 
     // NB: The picker is made anew each time the popover opens, as the folders may have changed.
-    m_folder_row = add_field("Folder", new QWidget);
+    m_folder_row = add_field(ui_text("Folder"), new QWidget);
 
     auto* buttons = new QHBoxLayout;
     buttons->setContentsMargins(0, 2, 0, 0);
     buttons->setSpacing(8);
-    auto* remove_button = new QPushButton("Remove", &card());
+    auto* remove_button = new QPushButton(ui_text("Remove"), &card());
     remove_button->setObjectName("LadybirdBookmarkPopoverRemove");
     // NB: The platform style lays out a push button by a frame of its own rather than by the button, which would
     //     make it overlap its neighbors.
@@ -118,7 +119,7 @@ BookmarkPopover::BookmarkPopover(QWidget* parent)
     });
     buttons->addWidget(remove_button);
     buttons->addStretch(1);
-    auto* done_button = new QPushButton("Done", &card());
+    auto* done_button = new QPushButton(ui_text("Done"), &card());
     done_button->setObjectName("LadybirdBookmarkPopoverDone");
     done_button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
     done_button->setDefault(true);
@@ -131,7 +132,7 @@ void BookmarkPopover::set_bookmark(String id, JustAdded just_added)
 {
     m_bookmark_id = AK::move(id);
     m_is_removed = false;
-    m_title_label->setText(just_added == JustAdded::Yes ? "Bookmark added" : "Edit bookmark");
+    m_title_label->setText(just_added == JustAdded::Yes ? ui_text("Bookmark added") : ui_text("Edit bookmark"));
 
     auto& store = Application::bookmark_store();
     auto item = store.find_item_by_id(m_bookmark_id);
@@ -152,7 +153,7 @@ void BookmarkPopover::set_bookmark(String id, JustAdded just_added)
     m_folder_picker->setMinimumContentsLength(1);
     // NB: The platform style pads drop-downs for its own frame, which would shift the label above.
     m_folder_picker->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-    m_folder_picker->setAccessibleName("Folder");
+    m_folder_picker->setAccessibleName(ui_text("Folder"));
     if (auto* row_layout = m_folder_row->layout(); row_layout->count() > 1) {
         auto* item = row_layout->takeAt(1);
         delete item->widget();

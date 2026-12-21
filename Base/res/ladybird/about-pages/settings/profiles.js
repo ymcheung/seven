@@ -7,16 +7,16 @@ const avatarDialog = document.querySelector("#profile-avatar-dialog");
 const avatarOptions = document.querySelector("#profile-avatar-options");
 const resetAvatar = document.querySelector("#reset-avatar");
 const cats = new Map([
-    ["🐱", "Cat face"],
-    ["😺", "Grinning cat"],
-    ["😸", "Smiling cat"],
-    ["😹", "Cat with tears of joy"],
-    ["😻", "Heart-eyes cat"],
-    ["😼", "Smirking cat"],
-    ["😽", "Kissing cat"],
-    ["🙀", "Surprised cat"],
-    ["😿", "Crying cat"],
-    ["😾", "Pouting cat"],
+    ["🐱", translateUI("Cat face")],
+    ["😺", translateUI("Grinning cat")],
+    ["😸", translateUI("Smiling cat")],
+    ["😹", translateUI("Cat with tears of joy")],
+    ["😻", translateUI("Heart-eyes cat")],
+    ["😼", translateUI("Smirking cat")],
+    ["😽", translateUI("Kissing cat")],
+    ["🙀", translateUI("Surprised cat")],
+    ["😿", translateUI("Crying cat")],
+    ["😾", translateUI("Pouting cat")],
 ]);
 const profileList = document.querySelector("#profile-list");
 const createProfileForm = document.querySelector("#create-profile-form");
@@ -43,7 +43,7 @@ document.querySelector("#confirm-delete-profile").addEventListener("click", () =
     const name = deleteDialog.dataset.profile;
     if (!deleteDialog.open || !profiles?.isAdmin || name === profiles.current || !profiles.names.includes(name)) return;
     deleteDialog.close();
-    sendCommand("deleteProfile", name, `Deleting profile “${name}”…`);
+    sendCommand("deleteProfile", name, translateUI("Deleting profile “%1”…", name));
 });
 
 function updateControls() {
@@ -77,7 +77,7 @@ function sendCommand(command, data, progress) {
         ladybird.sendMessage(command, data);
     } catch (error) {
         pendingCommand = null;
-        profilesError.textContent = error?.message || "Could not complete this action. Try again.";
+        profilesError.textContent = error?.message || translateUI("Could not complete this action. Try again.");
         profilesError.hidden = false;
         profilesStatus.hidden = true;
         updateControls();
@@ -87,7 +87,7 @@ function sendCommand(command, data, progress) {
 function chooseAvatar(avatar) {
     avatarDialog.close();
     if (avatar !== profiles.avatar) {
-        sendCommand("setProfileAvatar", avatar, "Saving avatar…");
+        sendCommand("setProfileAvatar", avatar, translateUI("Saving avatar…"));
     }
 }
 
@@ -129,13 +129,13 @@ function renderSpaces(label, profile) {
 
     const list = document.createElement("span");
     list.className = "profile-spaces description";
-    list.textContent = spaces.length ? "Spaces" : "Couldn’t load Spaces";
+    list.textContent = spaces.length ? translateUI("Spaces") : translateUI("Couldn’t load Spaces");
     for (const space of spaces) {
         const item = document.createElement("span");
         const icon = space.icon || (space.default ? "🏠" : "🌐");
         item.textContent = `${icon} ${space.name}`;
         if (space.default) {
-            item.append(space.hidden ? " (Default · Hidden from sidebar)" : " (Default)");
+            item.append(space.hidden ? translateUI(" (Default · Hidden from sidebar)") : translateUI(" (Default)"));
         }
         list.append(item);
     }
@@ -144,11 +144,11 @@ function renderSpaces(label, profile) {
 
 function renderProfiles() {
     const admin = profiles.isAdmin === true;
-    const title = admin ? "Profiles" : "Profile";
+    const title = admin ? translateUI("Profiles") : translateUI("Profile");
     document.querySelector("#tab-button-profiles").textContent = title;
     document.querySelector("#tab-profiles").dataset.title = title;
-    document.querySelector("#profile-heading").textContent = admin ? "Profiles on this device" : "Your profile";
-    document.querySelector("#profile-role").textContent = admin ? "Admin · In use" : "";
+    document.querySelector("#profile-heading").textContent = admin ? translateUI("Profiles on this device") : translateUI("Your profile");
+    document.querySelector("#profile-role").textContent = admin ? translateUI("Admin · In use") : "";
     createProfileForm.hidden = !admin;
     createProfileForm.classList.toggle("hidden", !admin);
     currentProfile.textContent = profiles.current;
@@ -160,7 +160,7 @@ function renderProfiles() {
     }
     resetAvatar.disabled = !profiles.avatar;
     profileTemporaryNote.hidden = !profiles.temporary;
-    profileSyncState.textContent = profiles.syncId ? "Sync is on" : "Sync is off";
+    profileSyncState.textContent = profiles.syncId ? translateUI("Sync is on") : translateUI("Sync is off");
     createProfileSync.hidden = profiles.syncId !== null;
     deleteProfileSync.hidden = profiles.syncId === null;
     profilePeer.hidden = profiles.syncId === null;
@@ -176,18 +176,18 @@ function renderProfiles() {
         renderSpaces(label, name);
         const open = document.createElement("button");
         open.className = "secondary-button";
-        open.textContent = "Open";
-        open.setAttribute("aria-label", `Open profile ${name}`);
+        open.textContent = translateUI("Open");
+        open.setAttribute("aria-label", translateUI("Open profile %1", name));
         open.addEventListener("click", () => {
-            sendCommand("openProfile", name, `Opening profile “${name}”…`);
+            sendCommand("openProfile", name, translateUI("Opening profile “%1”…", name));
         });
         const remove = document.createElement("button");
         remove.className = "secondary-button";
-        remove.textContent = "Delete";
-        remove.setAttribute("aria-label", `Delete profile ${name}`);
+        remove.textContent = translateUI("Delete");
+        remove.setAttribute("aria-label", translateUI("Delete profile %1", name));
         remove.addEventListener("click", () => {
             deleteDialog.dataset.profile = name;
-            document.querySelector("#delete-profile-title").textContent = `Delete profile “${name}”?`;
+            document.querySelector("#delete-profile-title").textContent = translateUI("Delete profile “%1”?", name);
             deleteDialog.showModal();
         });
         row.append(profileIcon(name, profiles.avatars?.[name]), label, open, remove);
@@ -207,7 +207,7 @@ createProfileForm.addEventListener("submit", event => {
     event.preventDefault();
     const name = profileName.value.trim();
     if (profiles?.isAdmin && name.length !== 0) {
-        sendCommand("createProfile", name, `Creating profile “${name}”…`);
+        sendCommand("createProfile", name, translateUI("Creating profile “%1”…", name));
     }
 });
 
@@ -222,7 +222,7 @@ createProfileSync.addEventListener("click", () => {
     if (!profiles || profiles.temporary || profiles.syncId || pendingCommand !== null) {
         return;
     }
-    sendCommand("createProfileSync", null, "Turning on sync…");
+    sendCommand("createProfileSync", null, translateUI("Turning on sync…"));
 });
 
 deleteProfileSync.addEventListener("click", () => {
@@ -230,7 +230,7 @@ deleteProfileSync.addEventListener("click", () => {
         return;
     }
     syncToDelete = { syncId: profiles.syncId, profileName: profiles.current };
-    deleteSyncTitle.textContent = `Turn off sync for “${syncToDelete.profileName}”?`;
+    deleteSyncTitle.textContent = translateUI("Turn off sync for “%1”?", syncToDelete.profileName);
     updateControls();
     deleteSyncDialog.showModal();
     cancelDeleteSync.focus();
@@ -258,7 +258,7 @@ confirmDeleteSync.addEventListener("click", () => {
         return;
     }
 
-    sendCommand("deleteProfileSync", syncToDelete.syncId, "Turning off sync…");
+    sendCommand("deleteProfileSync", syncToDelete.syncId, translateUI("Turning off sync…"));
     deleteSyncDialog.close();
 });
 
@@ -307,15 +307,15 @@ document.addEventListener("WebUIMessage", event => {
     } else {
         if (data.created) {
             profileName.value = "";
-            profilesStatus.textContent = `Created profile “${data.created}”.`;
+            profilesStatus.textContent = translateUI("Created profile “%1”.", data.created);
         } else if (data.deleted) {
-            profilesStatus.textContent = `Deleted profile “${data.deleted}”.`;
+            profilesStatus.textContent = translateUI("Deleted profile “%1”.", data.deleted);
         } else if (data.opened) {
-            profilesStatus.textContent = `Opened profile “${data.opened}”.`;
+            profilesStatus.textContent = translateUI("Opened profile “%1”.", data.opened);
         } else if (completedCommand === "createProfileSync") {
-            profilesStatus.textContent = "Sync is on. Choose Find devices to connect.";
+            profilesStatus.textContent = translateUI("Sync is on. Choose Find devices to connect.");
         } else if (completedCommand === "deleteProfileSync") {
-            profilesStatus.textContent = "Sync is off. Your settings are saved.";
+            profilesStatus.textContent = translateUI("Sync is off. Your settings are saved.");
         } else {
             profilesStatus.textContent = "";
         }

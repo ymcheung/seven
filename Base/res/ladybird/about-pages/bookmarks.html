@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="@interface-language@">
     <head>
         <title>Bookmarks</title>
         <link rel="icon" type="image/svg+xml" href="resource://icons/16x16/page-bookmarks.svg" />
@@ -307,6 +307,7 @@
             <div class="rows" id="rows" role="list"></div>
         </main>
 
+        <script src="resource://ladybird/about-pages/interface-language.js"></script>
         <script type="module">
             const FOLDER_SVG = `<svg class="folder-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.2c0-.6.4-1 1-1h3.3l1.4 1.5H13c.6 0 1 .4 1 1v6.6c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1z"/></svg>`;
             const GLOBE_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c1.6 1.6 2.3 3.5 2.3 5.5S9.6 11.9 8 13.5M8 2.5C6.4 4.1 5.7 6 5.7 8s.7 3.9 2.3 5.5"/></svg>`;
@@ -469,7 +470,7 @@
                 link.append(
                     createElement("span", {
                         className: "name",
-                        textContent: folder ? folder.title || "(no title)" : "Bookmarks bar",
+                        textContent: folder ? folder.title || "(no title)" : translateUI("Bookmarks bar"),
                     }),
                     createElement("span", { className: "count", textContent: String(children.length) })
                 );
@@ -553,11 +554,11 @@
                 rowsContainer.replaceChildren();
 
                 if (SEARCH_QUERY) {
-                    folderTitle.textContent = "Search results";
+                    folderTitle.textContent = translateUI("Search results");
                     const matches = matchingItems(BOOKMARKS, SEARCH_QUERY);
                     if (matches.length === 0) {
                         rowsContainer.append(
-                            createElement("div", { className: "empty", textContent: "No bookmarks match your search." })
+                            createElement("div", { className: "empty", textContent: translateUI("No bookmarks match your search.") })
                         );
                         return;
                     }
@@ -567,12 +568,12 @@
 
                 const folder = CURRENT_FOLDER_ID === null ? null : findFolder(BOOKMARKS, CURRENT_FOLDER_ID);
                 if (CURRENT_FOLDER_ID !== null && !folder) CURRENT_FOLDER_ID = null;
-                folderTitle.textContent = folder ? folder.title || "(no title)" : "Bookmarks bar";
+                folderTitle.textContent = folder ? folder.title || "(no title)" : translateUI("Bookmarks bar");
 
                 const items = currentItems();
                 if (items.length === 0) {
                     rowsContainer.append(
-                        createElement("div", { className: "empty", textContent: "No bookmarks here yet." })
+                        createElement("div", { className: "empty", textContent: translateUI("No bookmarks here yet.") })
                     );
                     return;
                 }

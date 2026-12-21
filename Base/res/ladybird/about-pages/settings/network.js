@@ -161,8 +161,8 @@ function loadDnsSettings() {
 
     if (proxy) {
         dnsProxyNote.textContent = proxy.resolvesAllHostnames
-            ? `The proxy at ${proxy.server} resolves hostnames itself, so these settings do not apply to web requests and DNSSEC cannot be validated.`
-            : `The proxy at ${proxy.server} resolves hostnames itself, so these settings do not apply to requests sent through it and DNSSEC cannot be validated for them.`;
+            ? translateUI("The proxy at %1 resolves hostnames itself, so these settings do not apply to web requests and DNSSEC cannot be validated.", proxy.server)
+            : translateUI("The proxy at %1 resolves hostnames itself, so these settings do not apply to requests sent through it and DNSSEC cannot be validated for them.", proxy.server);
         dnsProxyNote.classList.remove("hidden");
 
         if (proxy.resolvesAllHostnames) {
@@ -206,7 +206,7 @@ function savedDnsServer() {
 function detectDnsServer(server, port) {
     const detection = { id: nextDnsDetectionId++, server, port };
     pendingDnsDetection = detection;
-    showDnsServerStatus("Looking for the best way to reach this server…");
+    showDnsServerStatus(translateUI("Looking for the best way to reach this server…"));
     ladybird.sendMessage("detectDNSServer", detection);
 
     setTimeout(() => {
@@ -223,7 +223,7 @@ function loadDetectedDnsServer({ asked, detected }) {
     pendingDnsDetection = null;
 
     if (!detected) {
-        showDnsServerStatus(`Could not reach a DNS server at ${dnsServer.value.trim()} over TLS, HTTPS or UDP.`);
+        showDnsServerStatus(translateUI("Could not reach a DNS server at %1 over TLS, HTTPS or UDP.", dnsServer.value.trim()));
         return;
     }
 
@@ -257,7 +257,7 @@ function updateDnsSettings() {
         if (parsed) {
             detectDnsServer(parsed.server, parsed.port);
         } else {
-            showDnsServerStatus("Enter a hostname or address, or a tls://, https:// or udp:// URL.");
+            showDnsServerStatus(translateUI("Enter a hostname or address, or a tls://, https:// or udp:// URL."));
         }
         return;
     }

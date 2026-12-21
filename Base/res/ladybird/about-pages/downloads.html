@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="@interface-language@">
     <head>
         <title>Downloads</title>
         <link rel="icon" type="image/svg+xml" href="resource://icons/16x16/page-downloads.svg" />
@@ -228,6 +228,7 @@
         <div id="downloads-empty" class="downloads-empty hidden">Files you download will show up here.</div>
         <div id="downloads-list" class="downloads-list"></div>
 
+        <script src="resource://ladybird/about-pages/interface-language.js"></script>
         <script type="module">
             const downloadsEmpty = document.querySelector("#downloads-empty");
             const downloadsList = document.querySelector("#downloads-list");
@@ -306,7 +307,7 @@
             function detailsOf(download) {
                 if (download.status === "in-progress") {
                     if (download.isWaitingToRetry)
-                        return [`Waiting to retry, ${downloadedSizeLabel(download)} downloaded`];
+                        return [translateUI("Waiting to retry, %1 downloaded", downloadedSizeLabel(download))];
 
                     const details = [downloadedSizeLabel(download)];
                     if (download.bytesPerSecond > 0) details.push(` at ${sizeLabel(download.bytesPerSecond)}/s`);
@@ -316,17 +317,17 @@
 
                 if (download.status === "paused")
                     return [
-                        download.error ? `Paused: ${download.error}` : `Paused at ${downloadedSizeLabel(download)}`,
+                        download.error ? translateUI("Paused: %1", download.error) : translateUI("Paused at %1", downloadedSizeLabel(download)),
                     ];
 
                 if (download.status === "failed") {
-                    const failed = createElement("span", { className: "download-error", textContent: "Failed" });
+                    const failed = createElement("span", { className: "download-error", textContent: translateUI("Failed") });
                     return [failed, download.error ? `: ${download.error}` : ` to download${fromHostOf(download)}`];
                 }
 
-                if (download.status === "canceled") return [`Canceled download${fromHostOf(download)}`];
+                if (download.status === "canceled") return [translateUI("Canceled download%1", fromHostOf(download))];
 
-                if (download.fileIsMissing) return [`File${fromHostOf(download)} moved or deleted`];
+                if (download.fileIsMissing) return [translateUI("File%1 moved or deleted", fromHostOf(download))];
 
                 const details = [sizeLabel(download.downloadedSize), fromHostOf(download)];
                 if (download.folder) details.push(` in ${download.folder}`);
@@ -384,15 +385,15 @@
             }
 
             function createDownloadMenu(download) {
-                const toggle = createIconButton("download-action download-menu-toggle", "more", "More actions");
+                const toggle = createIconButton("download-action download-menu-toggle", "more", translateUI("More actions"));
                 toggle.setAttribute("aria-haspopup", "menu");
                 toggle.setAttribute("aria-expanded", "false");
 
-                const removeItem = createMenuItem("Remove from list", "removeDownload", download.id);
+                const removeItem = createMenuItem(translateUI("Remove from list"), "removeDownload", download.id);
                 removeItem.classList.add("download-remove");
 
                 const dropdown = createElement("div", { className: "menu-dropdown hidden", role: "menu" }, [
-                    createMenuItem("Copy link", "copyDownloadLink", download.id),
+                    createMenuItem(translateUI("Copy link"), "copyDownloadLink", download.id),
                     removeItem,
                 ]);
 
@@ -424,12 +425,12 @@
                     return button;
                 };
                 if (download.status === "in-progress" && download.canResume)
-                    addButton("pause", "Pause", "pauseDownload");
-                if (download.status === "paused") addButton("resume", "Resume", "resumeDownload");
-                if (isActive(download)) addButton("cancel", "Cancel", "cancelDownload");
-                if (download.canRetry) addButton("retry", "Retry", "retryDownload");
+                    addButton("pause", translateUI("Pause"), "pauseDownload");
+                if (download.status === "paused") addButton("resume", translateUI("Resume"), "resumeDownload");
+                if (isActive(download)) addButton("cancel", translateUI("Cancel"), "cancelDownload");
+                if (download.canRetry) addButton("retry", translateUI("Retry"), "retryDownload");
                 if (isOpenable(download))
-                    addButton("folder", "Show in folder", "showDownloadInFolder").title = download.directory;
+                    addButton("folder", translateUI("Show in folder"), "showDownloadInFolder").title = download.directory;
 
                 actions.replaceChildren(...buttons);
             }
@@ -486,7 +487,7 @@
                 updateProgress(row.querySelector(".download-progress"), download);
                 row.querySelector(".download-details").replaceChildren(...detailsOf(download));
                 row.querySelector(".download-remove").classList.toggle("hidden", isActive(download));
-                row.querySelector(".download-menu-toggle").ariaLabel = `Actions for ${download.fileName}`;
+                row.querySelector(".download-menu-toggle").ariaLabel = translateUI("Actions for %1", download.fileName);
                 updateActions(row.querySelector(".download-buttons"), download);
             }
 

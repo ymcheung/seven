@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="@interface-language@" data-browser-name="@browser-name@">
     <head>
         <meta charset="UTF-8" />
         <meta name="color-scheme" content="light dark" />
@@ -108,6 +108,7 @@
             </section>
         </template>
 
+        <script src="resource://ladybird/about-pages/interface-language.js"></script>
         <script>
             const extensionsElement = document.querySelector("#extensions");
             const emptyElement = document.querySelector("#empty");
@@ -116,11 +117,11 @@
             // What the user changed that only takes effect once the browser starts again. A browser that owns the profile
             // applies changes at once, so this is for one that does not, or for a change that such a browser made.
             function describeState(extension) {
-                if (extension.removalPending) return "Removed when @browser-name@ restarts.";
-                if (extension.removed) return "Couldn’t be removed. Try again.";
-                if (!extension.enabled && extension.loaded) return "Disabled when @browser-name@ restarts.";
-                if (extension.loaded && extension.updatePending) return "Updates when @browser-name@ restarts.";
-                if (extension.enabled && !extension.loaded) return extension.loadError ?? "Not running.";
+                if (extension.removalPending) return translateUI("Removed when @browser-name@ restarts.");
+                if (extension.removed) return translateUI("Couldn’t be removed. Try again.");
+                if (!extension.enabled && extension.loaded) return translateUI("Disabled when @browser-name@ restarts.");
+                if (extension.loaded && extension.updatePending) return translateUI("Updates when @browser-name@ restarts.");
+                if (extension.enabled && !extension.loaded) return extension.loadError ?? translateUI("Not running.");
                 return "";
             }
 
@@ -168,13 +169,13 @@
                 });
                 if (!extension.permissions) {
                     const error = document.createElement("p");
-                    error.textContent = "Permissions unavailable.";
+                    error.textContent = translateUI("Permissions unavailable.");
                     details.append(error);
                     return;
                 }
                 if (extension.permissions.length === 0) {
                     const none = document.createElement("p");
-                    none.textContent = "No permissions needed.";
+                    none.textContent = translateUI("No permissions needed.");
                     details.append(none);
                     return;
                 }
@@ -201,7 +202,7 @@
                     row.dataset.id = extension.id;
                     row.querySelector(".extension-name").textContent = extension.name;
                     const detail = row.querySelector(".extension-detail");
-                    detail.textContent = `Version ${extension.version}`;
+                    detail.textContent = translateUI("Version %1", extension.version);
                     // Old profiles may have multiple copies with the same name and version.
                     if (extension.canReview && extension.installTime)
                         detail.textContent += ` · Installed ${new Date(extension.installTime).toLocaleString()}`;
@@ -229,7 +230,7 @@
                     // NB: A removal that is not pending is one that failed, which the user may try again.
                     remove.disabled = extension.removalPending;
                     remove.addEventListener("click", () => {
-                        const question = `Remove “${extension.name}” and its data?`;
+                        const question = translateUI("Remove “%1” and its data?", extension.name);
                         if (confirm(question)) ladybird.sendMessage("remove", { id: extension.id });
                     });
 

@@ -5,6 +5,7 @@
  */
 
 #include <LibCore/BrowserDisplayName.h>
+#include <LibCore/Environment.h>
 #include <LibCore/Resource.h>
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibFetch/Loader/LocalResources.h>
@@ -35,6 +36,11 @@ ErrorOr<LocalResource, ByteString> load_about_page(URL::URL const& url)
             ByteString localized;
             if (html.contains("@browser-name@"sv)) {
                 localized = html.replace("@browser-name@"sv, Core::system_browser_display_name(), ReplaceMode::All);
+                html = localized.view();
+            }
+            if (html.contains("@interface-language@"sv)) {
+                auto chinese = Core::Environment::get("SEVEN_INTERFACE_LANGUAGE"sv).value_or(""sv) == "zh-TW"sv;
+                localized = html.replace("@interface-language@"sv, chinese ? "zh-TW"sv : "en"sv, ReplaceMode::All);
                 html = localized.view();
             }
             auto data = TRY(copy_bytes(html.bytes()));

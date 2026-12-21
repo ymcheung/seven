@@ -15,6 +15,7 @@ endif()
 add_library(ladybird_impl STATIC
     AllTabsPopover.cpp
     Application.cpp
+    InterfaceLanguage.cpp
     ApplicationActions.cpp
     Autocomplete.cpp
     BackgroundTabLoader.cpp

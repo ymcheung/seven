@@ -25,6 +25,7 @@
 #    include <UI/Qt/FloatingSurfaceLayer.h>
 #endif
 #include <UI/Qt/Icon.h>
+#include <UI/Qt/InterfaceLanguage.h>
 #include <UI/Qt/LadybirdButton.h>
 #include <UI/Qt/SessionStore.h>
 #if defined(AK_OS_MACOS)
@@ -3531,7 +3532,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_all_tabs_button->setAutoRaise(true);
     m_all_tabs_button->setIconSize(QSize(16, 16));
     m_all_tabs_button->setFocusPolicy(Qt::NoFocus);
-    m_all_tabs_button->setToolTip(qformatted("All Tabs  {}", Application::the().search_tabs_action()->shortcut().toString(QKeySequence::NativeText)));
+    m_all_tabs_button->setToolTip(ui_text("All Tabs  %1").arg(Application::the().search_tabs_action()->shortcut().toString(QKeySequence::NativeText)));
     // The button stays pressed while the list is open.
     m_all_tabs_button->setCheckable(true);
     QObject::connect(m_all_tabs_button, &QToolButton::clicked, this, [this] {
@@ -3546,8 +3547,8 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_bookmarks_menu_button->setAutoRaise(true);
     m_bookmarks_menu_button->setIconSize({ 16, 16 });
     m_bookmarks_menu_button->setFocusPolicy(Qt::NoFocus);
-    m_bookmarks_menu_button->setToolTip("Bookmarks");
-    m_bookmarks_menu_button->setAccessibleName("Bookmarks");
+    m_bookmarks_menu_button->setToolTip(ui_text("Bookmarks"));
+    m_bookmarks_menu_button->setAccessibleName(ui_text("Bookmarks"));
     m_bookmarks_menu_button->setCheckable(true);
     m_bookmarks_menu = &Application::bookmarks().create_menu(*m_bookmarks_menu_button);
     QObject::connect(m_bookmarks_menu_button, &QToolButton::clicked, this, [this] {
@@ -3914,7 +3915,7 @@ void TabWidget::set_new_tab_action(QAction* action)
     if (!action)
         return;
 
-    m_new_tab_button->setToolTip(qformatted("New Tab  {}", action->shortcut().toString(QKeySequence::NativeText)));
+    m_new_tab_button->setToolTip(ui_text("New Tab  %1").arg(action->shortcut().toString(QKeySequence::NativeText)));
     connect(m_new_tab_button, &QToolButton::clicked, action, &QAction::trigger);
 }
 
@@ -3998,7 +3999,7 @@ void TabWidget::update_cpu_painting_bar()
         return;
 
     Vector<NotificationBar::Button> buttons;
-    buttons.append({ "Report a bug", [this] {
+    buttons.append({ ui_text("Report a bug"), [this] {
                         auto* browser_window = qobject_cast<BrowserWindow*>(window());
                         if (!browser_window)
                             return;
@@ -5088,14 +5089,14 @@ static QString time_since_closed(AK::Duration duration)
 {
     auto minutes = duration.to_seconds() / 60;
     if (minutes < 1)
-        return QStringLiteral("Just now");
+        return ui_text("Just now");
     if (minutes < 60)
         return qformatted("{} min ago", minutes);
     auto hours = minutes / 60;
     if (hours < 24)
         return hours == 1 ? QStringLiteral("1 hour ago") : qformatted("{} hours ago", hours);
     auto days = hours / 24;
-    return days == 1 ? QStringLiteral("Yesterday") : qformatted("{} days ago", days);
+    return days == 1 ? ui_text("Yesterday") : ui_text("%1 days ago").arg(days);
 }
 
 void TabWidget::update_toolbar_button_visibility()
@@ -5213,7 +5214,7 @@ void TabWidget::update_all_tabs_entries()
             auto entry = browser_window->history_entry_for_url(unit.active_url);
             auto title = entry.has_value() && entry->title.has_value() && !entry->title->is_empty() ? qstring_from_ak_string(*entry->title) : qstring_from_ak_string(unit.active_url.serialize());
             if (unit.was_window)
-                title = unit.tab_count == 1 ? QStringLiteral("Window with 1 tab") : qformatted("Window with {} tabs", unit.tab_count);
+                title = unit.tab_count == 1 ? ui_text("Window with 1 tab") : ui_text("Window with %1 tabs").arg(unit.tab_count);
             closed_entries.append({
                 .icon = entry.has_value() && entry->favicon_png.has_value() ? favicon_from_png(entry->favicon_png->bytes(), TAB_ICON_SIZE) : QIcon {},
                 .title = AK::move(title),
@@ -5997,7 +5998,7 @@ void TabWidget::update_vertical_tabs_toggle_text()
 {
     if (!m_vertical_tabs_toggle_button)
         return;
-    auto text = m_vertical_tabs_toggle_shows_expanded ? QStringLiteral("Hide Sidebar") : QStringLiteral("Show Sidebar");
+    auto text = m_vertical_tabs_toggle_shows_expanded ? ui_text("Hide Sidebar") : ui_text("Show Sidebar");
     m_vertical_tabs_toggle_button->setText(text);
     m_vertical_tabs_toggle_button->setToolTip(text);
 }
@@ -6107,7 +6108,7 @@ void TabWidget::update_window_button_icons()
         auto is_maximized = window()->isMaximized();
         m_minimize_window_button->setIcon(create_chrome_icon(ChromeIcon::WindowMinimize, Theme::chrome_palette(*this)));
         m_maximize_window_button->setIcon(create_chrome_icon(is_maximized ? ChromeIcon::WindowRestore : ChromeIcon::WindowMaximize, Theme::chrome_palette(*this)));
-        m_maximize_window_button->setToolTip(is_maximized ? "Restore" : "Maximize");
+        m_maximize_window_button->setToolTip(is_maximized ? ui_text("Restore") : ui_text("Maximize"));
         m_close_window_button->setIcon(create_chrome_icon(ChromeIcon::WindowClose, Theme::chrome_palette(*this)));
     }
 
@@ -6320,13 +6321,13 @@ TabCaptureIndicator::TabCaptureIndicator(Device device, QWidget* parent)
     switch (device) {
     case Device::Microphone:
         setObjectName("LadybirdTabMicrophone");
-        setToolTip("Using your microphone");
-        setAccessibleName("Using your microphone");
+        setToolTip(ui_text("Using your microphone"));
+        setAccessibleName(ui_text("Using your microphone"));
         break;
     case Device::Camera:
         setObjectName("LadybirdTabCamera");
-        setToolTip("Using your camera");
-        setAccessibleName("Using your camera");
+        setToolTip(ui_text("Using your camera"));
+        setAccessibleName(ui_text("Using your camera"));
         break;
     }
     setFocusPolicy(Qt::NoFocus);

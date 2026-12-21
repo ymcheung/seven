@@ -33,6 +33,7 @@ set(TEST_SOURCES
     TestClipboardItem.cpp
     TestDownloadPresentation.cpp
     TestHiddenPageSizing.cpp
+    TestInterfaceLanguage.cpp
     TestJavaScriptDialog.cpp
     TestLadybirdMenu.cpp
     TestLittleWindow.cpp
@@ -77,6 +78,11 @@ if (LINUX AND NOT ANDROID)
 endif()
 
 target_sources(TestUIQt PRIVATE ${TEST_SOURCES})
+qt_add_resources(TestUIQt interface_languages
+    PREFIX "/"
+    BASE "${LADYBIRD_SOURCE_DIR}/UI/Qt"
+    FILES "${LADYBIRD_SOURCE_DIR}/UI/Qt/zh-TW.json"
+)
 set_property(SOURCE TestProcessManagerWindow.cpp APPEND PROPERTY COMPILE_DEFINITIONS TEST_RESOURCE_ROOT="${LADYBIRD_SOURCE_DIR}/Base/res")
 
 # QtTestMain runs on the offscreen platform plugin. Static Qt needs it imported explicitly, and Windows needs it
