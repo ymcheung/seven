@@ -1,4 +1,26 @@
-# Ladybird
+# しちがつ
+
+しちがつ 是以 [Ladybird](https://github.com/LadybirdBrowser/ladybird) 為基礎開發的網頁瀏覽器，目標是讓 Ladybird 用起來跟 Arc 瀏覽器一樣。
+Ladybird 是獨立開發的開放原始碼瀏覽器，採用自家的網頁渲染引擎 LibWeb 和 JavaScript 引擎 LibJS。
+目前仍在 Alpha 測試階段，部分網站可能無法正常運作。
+
+## 新增功能
+
+- **[小視窗](Seven/LittleWindow.md)**　快速查資料或開啟外部連結，查完後可將分頁移回原本的視窗。
+- **[空間](Seven/Spaces.md)**　從側邊欄切換不同使用者設定檔的分頁群組。每個空間都會保留釘選的分頁和上次選取的分頁。
+- **使用者設定檔**　由第一個設定檔管理其他設定檔，每個設定檔都能自選貓咪大頭貼。
+- **[跨裝置同步](Seven/ProfileSync.md)**　在同一個區域網路上核對六位數配對碼，即可同步外觀與分頁設定。瀏覽紀錄留在各自的裝置上。
+- **[台灣繁體中文介面](https://github.com/ymcheung/seven/pull/5)**　選單、分頁和內建頁面採用台灣常用詞彙。介面語言和網站語言可分開設定。
+
+## 修正與維護
+
+- **Windows**　修正選單圓角出現黑邊、連結預覽遮住小視窗的問題，並讓不同設定檔的空間能在同一個視窗切換。
+- **macOS**　修正設定檔同步功能造成的編譯錯誤。
+- **版本更新**　停用 Windows 和 macOS 上的 Ladybird 自動更新，避免誤裝上游版本。另提供[追蹤上游版本與驗證 Windows 建置的工具](Seven/README.md)。
+
+---
+
+## Ladybird 上游專案原文
 
 [Ladybird](https://ladybird.org) is a truly independent web browser, using a novel engine based on web standards.
 
