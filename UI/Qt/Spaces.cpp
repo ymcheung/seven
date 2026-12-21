@@ -470,29 +470,17 @@ static BrowserWindow* profile_window()
 
 // The two profiles have independent browser processes. Only share placement and an
 // acknowledgement, so a failed launch never strands the user in a hidden window.
-struct SpacePlacement {
-    int x;
-    int y;
-    int width;
-    int height;
-    int maximized;
-    int ready;
-    SpaceBar::Action action { SpaceBar::Action::Switch };
-#if defined(AK_OS_WINDOWS)
-    HWND frame { nullptr };
-#endif
-};
-
 static SpacePlacement placement_of(BrowserWindow& window)
 {
     auto rect = window.normalGeometry();
     SpacePlacement placement { rect.x(), rect.y(), rect.width(), rect.height(), window.isMaximized(), 0 };
 #if defined(AK_OS_WINDOWS)
-    placement.frame = space_frame(window);
-    if (placement.frame == reinterpret_cast<HWND>(window.winId())) {
+    auto frame = space_frame(window);
+    placement.frame = reinterpret_cast<WId>(frame);
+    if (frame == reinterpret_cast<HWND>(window.winId())) {
         auto const& profile = Application::the().spaces()->profile();
-        SetPropW(placement.frame, profile_key(profile).c_str(), placement.frame);
-        SetPropW(placement.frame, space_key(profile, window.space_id()).c_str(), placement.frame);
+        SetPropW(frame, profile_key(profile).c_str(), frame);
+        SetPropW(frame, space_key(profile, window.space_id()).c_str(), frame);
     }
 #endif
     return placement;
@@ -502,6 +490,22 @@ static void park_space(BrowserWindow& window)
 {
     window.setProperty("parkedSpace", true);
     window.hide();
+}
+
+bool restore_parked_space()
+{
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        auto* window = qobject_cast<BrowserWindow*>(widget);
+        if (!window || !window->property("parkedSpace").toBool() || !window->is_regular_window() || window->is_private() != WebView::IsPrivate::No)
+            continue;
+        window->setProperty("parkedSpace", false);
+        window->show();
+        window->bring_to_front();
+        if (auto* bar = window->tab_widget().space_bar())
+            bar->remember_selection();
+        return true;
+    }
+    return false;
 }
 
 static void confirm_space_removal(BrowserWindow& window, Space const& target, bool returning_to_sender = false)
@@ -568,7 +572,7 @@ static bool activate_space(u32 id, BrowserWindow* source = nullptr, Optional<Spa
         return false;
 
 #if defined(AK_OS_WINDOWS)
-    auto frame = placement.has_value() ? placement->frame : nullptr;
+    auto frame = placement.has_value() ? reinterpret_cast<HWND>(placement->frame) : nullptr;
     auto sender = frame ? static_cast<HWND>(GetPropW(frame, active_property)) : nullptr;
     if (!sender)
         sender = frame;
@@ -637,8 +641,8 @@ static bool activate_space(u32 id, BrowserWindow* source = nullptr, Optional<Spa
         return false;
     }
 #endif
-    if (target)
-        target->switch_space(id);
+    if (!target && source && !source->isVisible() && source->is_regular_window() && source->is_private() == WebView::IsPrivate::No)
+        target = source;
     if (!target) {
         auto configuration = app.configuration_for_new_window();
         configuration.space_id = id;
@@ -650,14 +654,18 @@ static bool activate_space(u32 id, BrowserWindow* source = nullptr, Optional<Spa
             configuration.maximized = placement->maximized != 0;
         }
         target = &app.new_window({ Application::settings().new_tab_page_url() }, configuration);
-    } else if (placement.has_value() && (target != source || !target->isVisible())) {
-        target->setWindowState(Qt::WindowNoState);
-        target->setGeometry(placement->x, placement->y, placement->width, placement->height);
-        if (placement->maximized)
+    } else {
+        target->switch_space(id);
+        if (placement.has_value()) {
+            target->setWindowState(Qt::WindowNoState);
+            target->setGeometry(placement->x, placement->y, placement->width, placement->height);
+        }
+        target->setProperty("parkedSpace", false);
+        if (placement.has_value() && placement->maximized)
             target->showMaximized();
+        else
+            target->show();
     }
-    target->setProperty("parkedSpace", false);
-    target->show();
     // Keep a way back even when this profile normally uses horizontal tabs.
     if (!Application::settings().tab_settings().vertical_tabs_enabled) {
         target->tab_widget().set_vertical_tabs_enabled(true);
@@ -701,7 +709,7 @@ bool handle_space_request(ReadonlySpan<URL::URL> urls, WindowConfiguration const
     auto placement = *static_cast<SpacePlacement const*>(message.constData());
     message.unlock();
 #if defined(AK_OS_WINDOWS)
-    if (!valid_space_frame(placement.frame, token.toString(QUuid::WithoutBraces)))
+    if (!valid_space_frame(reinterpret_cast<HWND>(placement.frame), token.toString(QUuid::WithoutBraces)))
         return false;
 #endif
     auto& app = Application::the();
@@ -823,6 +831,8 @@ bool SpaceBar::eventFilter(QObject* object, QEvent* event)
         wheelEvent(&wheel);
         return true;
     }
+    if (object == &m_window && event->type() == QEvent::Show)
+        m_window.setProperty("parkedSpace", false);
 #if defined(AK_OS_WINDOWS)
     if (object == &m_window && event->type() == QEvent::Show && m_window.internalWinId() && m_window.is_regular_window()) {
         auto handle = reinterpret_cast<HWND>(m_window.internalWinId());
@@ -984,7 +994,7 @@ void SpaceBar::activate(Space const& space, Action action)
     auto placement = placement_of(m_window);
     bool loaded = space.profile == m_store.profile();
 #if defined(AK_OS_WINDOWS)
-    loaded = loaded || loaded_profile(placement.frame, space.profile);
+    loaded = loaded || loaded_profile(reinterpret_cast<HWND>(placement.frame), space.profile);
 #endif
     placement.action = action;
     if (loaded && action == Action::Switch) {
@@ -1025,8 +1035,9 @@ void SpaceBar::activate(Space const& space, Action action)
         return fail();
     *static_cast<SpacePlacement*>(message->data()) = placement;
 #if defined(AK_OS_WINDOWS)
-    SetPropW(placement.frame, token.toStdWString().c_str(), placement.frame);
-    connect(message, &QObject::destroyed, [frame = placement.frame, token] {
+    auto frame = reinterpret_cast<HWND>(placement.frame);
+    SetPropW(frame, token.toStdWString().c_str(), frame);
+    connect(message, &QObject::destroyed, [frame, token] {
         RemovePropW(frame, token.toStdWString().c_str());
     });
 #endif

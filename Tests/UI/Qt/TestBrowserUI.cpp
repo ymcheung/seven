@@ -18,6 +18,7 @@
 #include <UI/Qt/PermissionPromptPopover.h>
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/RemoteDownloads.h>
+#include <UI/Qt/Spaces.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/WebContentView.h>
 
@@ -34,9 +35,11 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QSharedMemory>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
+#include <QUuid>
 #include <QtCore/qtestsupport_core.h>
 
 using namespace Ladybird;
@@ -767,3 +770,95 @@ TEST_CASE(close_action_closes_the_active_extension_window)
     EXPECT(QTest::qWaitFor([&] { return !window; }));
     EXPECT_EQ(browser_window.tab_count(), 1);
 }
+
+TEST_CASE(parked_space_window_is_restored_instead_of_opening_a_new_window)
+{
+    auto& app = Application::the();
+    QList<BrowserWindow*> existing_windows;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (auto* existing = as_if<BrowserWindow>(widget); existing && existing->isVisible()) {
+            existing->hide();
+            existing_windows.append(existing);
+        }
+    }
+
+    auto& window = app.new_window({ URL::about_blank() });
+    window.setProperty("parkedSpace", true);
+    window.hide();
+    EXPECT(!window.isVisible());
+
+#if defined(AK_OS_MACOS)
+    int before_count = 0;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (as_if<BrowserWindow>(widget))
+            ++before_count;
+    }
+    QEvent activate(QEvent::ApplicationActivate);
+    QApplication::sendEvent(QApplication::instance(), &activate);
+    int after_count = 0;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (as_if<BrowserWindow>(widget))
+            ++after_count;
+    }
+    EXPECT_EQ(after_count, before_count);
+    EXPECT(window.isVisible());
+    EXPECT(!window.property("parkedSpace").toBool());
+    EXPECT(!Ladybird::restore_parked_space());
+#else
+    EXPECT(Ladybird::restore_parked_space());
+    EXPECT(window.isVisible());
+    EXPECT(!window.property("parkedSpace").toBool());
+    EXPECT(!Ladybird::restore_parked_space());
+#endif
+
+    window.close();
+    for (auto* existing : existing_windows)
+        existing->show();
+}
+
+#if !defined(AK_OS_WINDOWS)
+TEST_CASE(space_request_moves_visible_window_to_requested_placement)
+{
+    auto& app = Application::the();
+    QTemporaryDir temp;
+    VERIFY(temp.isValid());
+    app.set_spaces_for_testing(make<SpaceStore>("test", temp.path(), Optional<WebView::ProfileRoots> {}));
+    auto* store = app.spaces();
+    VERIFY(store);
+    VERIFY(store->save({ store->profile(), 7, "Work", "W", 1 }));
+
+    QList<BrowserWindow*> existing_windows;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (auto* existing = as_if<BrowserWindow>(widget); existing && existing->isVisible()) {
+            existing->hide();
+            existing_windows.append(existing);
+        }
+    }
+
+    WindowConfiguration initial { .x = 40, .y = 50, .width = 800, .height = 600 };
+    QPointer<BrowserWindow> window = &app.new_window({ URL::about_blank() }, initial);
+    VERIFY(window && window->isVisible());
+
+    auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QSharedMemory message("SevenSpace-" + token);
+    VERIFY(message.create(sizeof(Ladybird::SpacePlacement)));
+    VERIFY(message.lock());
+    *static_cast<Ladybird::SpacePlacement*>(message.data()) = { .x = 180, .y = 140, .width = 920, .height = 680 };
+    message.unlock();
+
+    auto request = URL::Parser::basic_parse(ak_byte_string_from_qstring(QStringLiteral("about:seven-space-7-%1").arg(token))).release_value();
+    Array urls { request };
+    EXPECT(Ladybird::handle_space_request(urls));
+    EXPECT_EQ(window->space_id(), 7u);
+    EXPECT(window->geometry() == QRect(180, 140, 920, 680));
+
+    VERIFY(message.lock());
+    EXPECT_EQ(static_cast<Ladybird::SpacePlacement const*>(message.constData())->ready, 1);
+    message.unlock();
+
+    delete window.data();
+    app.set_spaces_for_testing(nullptr);
+    for (auto* existing : existing_windows)
+        existing->show();
+}
+#endif
