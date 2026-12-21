@@ -16,6 +16,7 @@
 #include <LibCore/System.h>
 #include <LibCrypto/Hash/Hash.h>
 #include <LibFileSystem/FileSystem.h>
+#include <LibWebView/Process.h>
 #include <LibWebView/Profile.h>
 #include <LibWebView/ProfileAccess.h>
 
@@ -336,6 +337,63 @@ ErrorOr<Profile> Profile::create_named(StringView name, ProfileRoots const& root
             return Error::from_string_literal("A profile with that name already exists");
     }
     return create(ProfileSelection { .name = name.to_byte_string() }, roots);
+}
+
+ErrorOr<void> delete_standard_profile(Profile const& admin, StringView name)
+{
+    if (admin.kind() != Profile::Kind::Named || !is_profile_admin(admin))
+        return Error::from_string_literal("Profile management is unavailable");
+    if (!Profile::is_valid_name(name) || name == admin.identifier())
+        return Error::from_string_literal("Choose a Standard profile to delete");
+
+    auto roots = TRY(Profile::standard_roots());
+    auto directory = LexicalPath::join(roots.config, "Ladybird"sv, "Profiles"sv).string();
+    auto lock = TRY(lock_profile_metadata(directory, ".profiles.lock"sv));
+    if (admin.paths().data != profile_path(roots.data, admin.identifier()) || !TRY(Profile::named_profiles(roots)).contains_slow(name.to_byte_string()))
+        return Error::from_string_literal("The named profile does not exist");
+
+    auto runtime = profile_path(roots.runtime, name);
+    Vector<ByteString> paths;
+    for (auto const* root : { &roots.cache, &roots.config, &roots.data, &roots.runtime }) {
+        auto path = profile_path(*root, name);
+        if (FileSystem::is_link(path))
+            return Error::from_string_literal("Cannot delete a linked profile directory");
+        if (FileSystem::exists(path) && !paths.contains_slow(path))
+            paths.append(move(path));
+    }
+
+    // Serialize with BrowserProcess::connect, including when the profile has only hidden windows.
+    OwnPtr<Core::File> startup_lock;
+    if (FileSystem::exists(runtime)) {
+        startup_lock = TRY(lock_profile_metadata(runtime, "startup.lock"sv));
+        auto pid_path = TRY(Process::paths_for_process("Ladybird"sv, runtime)).pid_path;
+        if (TRY(Process::get_process_pid("Ladybird"sv, pid_path)).has_value())
+            return Error::from_string_literal("This profile is running. Switch to it and quit it before deleting it.");
+    }
+
+    // Stage all roots before erasing anything. Some platforms share the cache and data roots.
+    auto suffix = generate_random_uuid();
+    Vector<ByteString> staged;
+    ArmedScopeGuard rollback = [&] {
+        for (size_t i = 0; i < staged.size(); ++i)
+            (void)FileSystem::rename_without_replacing(paths[i], staged[i]);
+    };
+    for (auto const& path : paths) {
+        auto destination = LexicalPath(path).parent().append(ByteString::formatted(".deleted-{}", suffix)).string();
+#if defined(AK_OS_WINDOWS)
+        // Windows refuses to move a directory containing an open lock file.
+        // The runtime root is last, after the profile data has been moved.
+        if (path == runtime)
+            startup_lock = nullptr;
+#endif
+        TRY(FileSystem::rename_without_replacing(destination, path));
+        staged.append(move(destination));
+    }
+    rollback.disarm();
+    startup_lock = nullptr;
+    for (auto const& path : staged)
+        TRY(FileSystem::remove(path, FileSystem::RecursionMode::Allowed));
+    return {};
 }
 
 StringView Profile::display_name() const

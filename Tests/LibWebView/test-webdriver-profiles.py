@@ -9,6 +9,7 @@ import copy
 import importlib
 import json
 import os
+import sys
 import tempfile
 import time
 
@@ -612,6 +613,8 @@ def check_profile_permissions(binary, root):
         profile = native(member, "loadProfiles", None, "profiles")
         assert profile["current"] == "work" and profile["isAdmin"] is False
         assert profile["names"] == [] and "avatars" not in profile and not profile["avatar"]
+        assert set(profile["spaces"]) == {"work"}
+        assert member("return document.querySelector('.profile-spaces').innerText.includes('Research')")
         select_avatar(member, "Heart-eyes cat", "😻")
         for invalid in ("dog", {"profile": "personal", "avatar": "😾"}):
             rejected = native(member, "setProfileAvatar", invalid, "profiles")
@@ -622,7 +625,7 @@ def check_profile_permissions(binary, root):
                 && document.querySelector('#profile-name').disabled
                 && !document.querySelector('#tab-profiles').textContent.includes('personal')
         """)
-        for action in ("createProfile", "openProfile"):
+        for action in ("createProfile", "openProfile", "deleteProfile"):
             existing = native(member, action, "personal", "profiles")
             missing = native(member, action, "unknown", "profiles")
             assert existing == missing and existing["error"] and not existing["names"]
@@ -643,9 +646,57 @@ def check_profile_permissions(binary, root):
     print("PASS: standard profile can clear its browsing data without listing, opening or creating other profiles")
 
 
+def check_profile_spaces(first, root):
+    initial = native(first, "loadProfiles", None, "profiles")
+    assert initial["spaces"]["work"] == [{"name": "work", "default": True, "hidden": True}]
+    directory = next(root.rglob(".administrator")).parent
+    for profile, title in (("personal", "Reading"), ("work", "Research")):
+        catalog = [
+            dict(id=0, name="Home", icon="", color=0, pinned=profile == "personal"),
+            dict(id=7, name=title, icon="📚", color=1),
+        ]
+        (directory / profile / "Spaces.json").write_text(json.dumps(catalog), encoding="utf-8")
+    data = native(first, "loadProfiles", None, "profiles")
+    assert set(data.get("spaces", {})) == {"personal", "work"}, data
+    rows = first("return Array.from(document.querySelectorAll('#profile-list .profile-spaces'), row => row.innerText)")
+    assert len(rows) == 2 and all("Home" in row and "📚" in row for row in rows), rows
+    assert "Reading" in rows[0] and "Research" not in rows[0] and "Hidden" not in rows[0], rows
+    assert "Research" in rows[1] and "Reading" not in rows[1] and "Hidden" in rows[1], rows
+    click(first, "#tab-button-appearance")
+    personal = directory / "personal" / "Spaces.json"
+    updated = json.loads(personal.read_text(encoding="utf-8"))
+    updated[1]["name"] = "Library"
+    personal.write_text(json.dumps(updated), encoding="utf-8")
+    click(first, "#tab-button-profiles")
+    wait_for(first, "document.querySelector('#profile-list .profile-spaces').innerText.includes('Library')")
+    assert first("return document.querySelectorAll('#profile-list .profile-spaces').length") == 2
+    print("PASS: Profiles lists default and custom Spaces under the correct owner")
+
+
 def run_test(binary, root, peer_root, test_peer):
     with settings(binary, root, "personal") as first:
         assert native(first, "loadProfiles", None, "profiles")["isAdmin"] is True
+        assert native(first, "deleteProfile", "personal", "profiles")["error"]
+        assert native(first, "deleteProfile", "../personal", "profiles")["error"]
+        assert native(first, "createProfile", "disposable", "profiles")["created"] == "disposable"
+        if os.name == "nt" or sys.platform.startswith("linux"):
+            pid_file = root / "Ladybird/Profiles/disposable/Ladybird.pid"
+            pid_file.write_text(str(os.getpid()))
+            try:
+                busy = native(first, "deleteProfile", "disposable", "profiles")
+                assert "running" in busy["error"] and "disposable" in busy["names"]
+            finally:
+                pid_file.unlink()
+        remove = 'button[aria-label="Delete profile disposable"]'
+        click(first, remove)
+        click(first, "#cancel-delete-profile")
+        click(first, remove)
+        click(first, "#confirm-delete-profile")
+        wait_for(first, "!document.querySelector('#profiles-error').hidden || !document.querySelector('#profile-list').innerText.includes('disposable')")
+        assert first("return document.querySelector('#profiles-error').hidden"), first("return document.querySelector('#profiles-error').textContent")
+        assert "disposable" not in native(first, "loadProfiles", None, "profiles")["names"]
+        assert not list(root.rglob("Profiles/disposable"))
+        print("PASS: Admin can cancel or confirm deletion of a Standard profile and cannot delete Admin")
         select_avatar(first, "Smiling cat", "😸")
         first("""
             const field = document.querySelector('#profile-name');
@@ -654,6 +705,7 @@ def run_test(binary, root, peer_root, test_peer):
         """)
         click(first, "#create-profile")
         wait_for(first, "document.querySelector('#profile-list').innerText.includes('work')")
+        check_profile_spaces(first, root)
         click(first, "#create-profile-sync")
         wait_for(first, "document.querySelector('#delete-profile-sync').getClientRects().length")
         assert first("return document.activeElement.id === 'find-peers'")

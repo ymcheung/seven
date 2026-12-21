@@ -193,12 +193,25 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         auto configuration = app->configuration_for_new_window();
 
         // FIXME: On private launch, defer regular session recovery until the user opens a regular window.
-        auto* restored_window = app->restore_previous_session(configuration);
+        bool joining_frame = false;
+#if defined(AK_OS_WINDOWS)
+        if (browser_options.new_window != WebView::NewWindow::Private)
+            joining_frame = Ladybird::handle_space_request(browser_options.urls, &configuration);
+#endif
+        // Read before recovery can temporarily select other tab collections.
+        auto* spaces = app->spaces();
+        bool resume_space = spaces && !joining_frame && browser_options.raw_urls.is_empty() && browser_options.new_window != WebView::NewWindow::Private;
+        auto saved = resume_space ? spaces->last_space() : Optional<Ladybird::Space> {};
+        auto* restored_window = joining_frame ? nullptr : app->restore_previous_session(configuration);
+
+        auto destination = resume_space ? spaces->startup_space(saved, restored_window ? restored_window->space_id() : 0) : Optional<Ladybird::Space> {};
+        if (destination.has_value() && destination->profile == spaces->profile())
+            configuration.space_id = destination->id;
 
         if (browser_options.new_window == WebView::NewWindow::Private) {
             app->offer_to_restore_unexpectedly_closed_tabs();
             app->on_new_window(browser_options.urls, WebView::IsPrivate::Yes);
-        } else if (Ladybird::handle_space_request(browser_options.urls)) {
+        } else if (joining_frame || Ladybird::handle_space_request(browser_options.urls)) {
             app->offer_to_restore_unexpectedly_closed_tabs();
         } else if (!browser_options.raw_urls.is_empty()
             && !Ladybird::Application::session_store(WebView::IsPrivate::No).follows_restart()
@@ -215,9 +228,18 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
                 app->open_startup_tabs(*restored_window, browser_options.urls);
             app->offer_to_restore_unexpectedly_closed_tabs();
         } else {
-            auto& window = app->new_window(browser_options.urls, configuration);
-            window.setWindowTitle(Ladybird::browser_product_name());
+            restored_window = &app->new_window(browser_options.urls, configuration);
+            restored_window->setWindowTitle(Ladybird::browser_product_name());
             app->offer_to_restore_unexpectedly_closed_tabs();
+        }
+
+        if (destination.has_value() && restored_window) {
+            if (destination->profile == spaces->profile()) {
+                restored_window->switch_space(destination->id);
+                spaces->remember_space(*destination);
+            } else if (auto* bar = restored_window->tab_widget().space_bar()) {
+                bar->activate(*destination);
+            }
         }
     }
 

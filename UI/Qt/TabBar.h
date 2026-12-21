@@ -327,6 +327,7 @@ public:
 
     TabWidget(WebView::IsPrivate, QWidget* parent);
     void set_space_bar(SpaceBar*);
+    QVariantAnimation* slide_space_tabs(int direction, bool entering);
     SpaceBar* space_bar() const { return m_space_bar; }
 
     LadybirdButton& ladybird_button() const { return *m_ladybird_button; }
@@ -523,6 +524,7 @@ private:
     QWidget* m_tab_bar_row { nullptr };
     QWidget* m_vertical_tabs_reserved_space { nullptr };
     SpaceBar* m_space_bar { nullptr };
+    QVariantAnimation* m_space_slide { nullptr };
     QWidget* m_vertical_tab_bar_column { nullptr };
     QWidget* m_vertical_tabs_content_separator { nullptr };
     QWidget* m_collapsed_sidebar_top_edge { nullptr };

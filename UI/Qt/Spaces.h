@@ -9,14 +9,16 @@
 #include <LibWebView/Profile.h>
 #include <QElapsedTimer>
 #include <QFileSystemWatcher>
+#include <QMap>
 #include <QWidget>
 
 class QHBoxLayout;
-class QToolButton;
+class QScrollArea;
 
 namespace Ladybird {
 
 class BrowserWindow;
+struct WindowConfiguration;
 
 struct Space {
     QString profile;
@@ -24,6 +26,9 @@ struct Space {
     QString name;
     QString icon;
     int color { 0 };
+    bool pinned { false };
+
+    bool in_sidebar() const { return id != 0 || pinned; }
 
     bool operator==(Space const&) const = default;
 };
@@ -42,7 +47,11 @@ public:
     QString const& profile() const { return m_profile; }
     QList<Space> const& spaces() const { return m_spaces; }
     Optional<Space> find(QString const& profile, u32 id) const;
+    QString avatar(QString const& profile) const { return m_avatars.value(profile); }
     void refresh();
+    Optional<Space> last_space() const;
+    Optional<Space> startup_space(Optional<Space> const& saved, u32 restored_id) const;
+    void remember_space(Space const&);
     bool save(Space const&);
     bool remove(u32 id);
 
@@ -57,35 +66,57 @@ private:
     Optional<WebView::ProfileRoots> m_roots;
     QFileSystemWatcher m_watcher;
     QList<Space> m_spaces;
+    QMap<QString, QString> m_avatars;
     bool m_writable { false };
 };
 
 class SpaceBar final : public QWidget {
 public:
     SpaceBar(BrowserWindow&, SpaceStore&);
-    void edit_space(bool create);
+    enum class Action : int { Switch, ConfirmRemoval, EditDefault, AddDefault };
+    void edit_space(bool create, Optional<u32> id = {});
+    void activate(Space const&, Action = Action::Switch);
+    void space_changed(u32 previous);
+    void remember_selection();
+#if defined(AK_OS_WINDOWS)
+    void receive_activation(u32 id, WId sender);
+#endif
     bool swipe(QWheelEvent const&);
     QColor accent() const;
 
 private:
     void step(int direction);
-    void resizeEvent(QResizeEvent*) override;
+    bool eventFilter(QObject*, QEvent*) override;
     void wheelEvent(QWheelEvent*) override;
-    void update_title();
     void rebuild();
-    void show_menu();
-    void activate(Space const&);
+    void show_menu(Space const&);
 
     BrowserWindow& m_window;
     SpaceStore& m_store;
-    QToolButton* m_title { nullptr };
     QHBoxLayout* m_row { nullptr };
-    int m_capacity { -1 };
+    QScrollArea* m_strip { nullptr };
     int m_scroll_distance { 0 };
     QElapsedTimer m_last_scroll;
+#if defined(AK_OS_WINDOWS)
+    bool m_closing_pane { false };
+#endif
+    bool m_switching { false };
     bool m_switched { false };
 };
 
-bool handle_space_request(ReadonlySpan<URL::URL>);
+enum class SpaceFrameAction {
+    Minimize,
+    ToggleMaximized,
+    Move,
+    Close,
+};
+
+#if defined(AK_OS_WINDOWS)
+unsigned space_slide_message();
+unsigned space_selection_message();
+unsigned space_activation_message();
+#endif
+bool forward_space_frame_action(QWidget&, SpaceFrameAction);
+bool handle_space_request(ReadonlySpan<URL::URL>, WindowConfiguration const* startup = nullptr);
 
 }

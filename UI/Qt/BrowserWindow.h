@@ -28,6 +28,7 @@
 #include <UI/Qt/WindowScreenObserver.h>
 
 #include <QMainWindow>
+#include <QMap>
 #include <QPushButton>
 
 class QIcon;
@@ -176,6 +177,10 @@ public:
 
     BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window = IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, Optional<SessionWindowId> restored_session_window_id = {}, u32 space_id = 0);
     u32 space_id() const { return m_space_id; }
+    bool has_space(u32 id) const { return m_space_id == id || m_background_spaces.contains(id); }
+    void switch_space(u32 id, RestoredSessionWindow const* restored = nullptr);
+    void move_tab_to_space(u32 id);
+    void retire_space(u32 id);
     virtual ~BrowserWindow() override;
 
     WebContentView& view() const { return m_current_tab->view(); }
@@ -216,6 +221,7 @@ public:
     void open_history_entry_in_new_tab(Tab&, int delta, Web::HTML::ActivateTab);
     void update_tab_audio_button(Tab&);
     // Opens a window's restored tabs, keeping the session rows the store re-adopted for them.
+    void append_restored_tabs(RestoredSessionWindow const&);
     void restore_tabs(Vector<RestoredSessionTab> const&, i64 active_tab_index);
     Tab* current_tab() const { return m_current_tab; }
 
@@ -252,6 +258,12 @@ public:
     template<typename Callback>
     void for_each_tab(Callback&& callback)
     {
+        for (auto const& space : m_background_spaces) {
+            for (auto* tab : space.tabs) {
+                if (tab->is_loaded())
+                    callback(*tab);
+            }
+        }
         for (int i = 0; i < m_tabs_container->count(); ++i) {
             // A tab that hasn't loaded has no view or toolbar to update, and it picks up the window's toolbar and
             // tab-bar state when it loads.
@@ -327,6 +339,9 @@ public:
 private:
     void update_pointer_lock_toast();
     bool close_tab(int index, SessionStore::KeepForReopening);
+#if defined(AK_OS_WINDOWS)
+    virtual bool nativeEvent(QByteArray const&, void*, qintptr*) override;
+#endif
     virtual bool event(QEvent*) override;
     virtual bool eventFilter(QObject*, QEvent*) override;
     virtual void resizeEvent(QResizeEvent*) override;
@@ -405,6 +420,17 @@ private:
 
     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };
 
+    // The stack remains the QObject owner of tabs removed from its layout.
+    // Session rows keep each collection's order and selection independently.
+    struct SpaceTabs {
+        QList<Tab*> tabs;
+        int selected { 0 };
+        Optional<SessionWindowId> session_id;
+    };
+    QMap<u32, SpaceTabs> m_background_spaces;
+    void select_space(u32, RestoredSessionWindow const*);
+    void show_space_containing(Tab*);
+    void insert_space_tab(Tab&, int);
     u32 m_space_id { 0 };
     TabWidget* m_tabs_container { nullptr };
     Tab* m_current_tab { nullptr };

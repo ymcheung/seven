@@ -1688,6 +1688,28 @@ TEST_CASE(closing_the_last_window_restores_it_at_launch)
     EXPECT(!store->has_closed_units());
 }
 
+TEST_CASE(closing_one_window_with_two_spaces_restores_both_collections)
+{
+    auto database = create_session_database();
+    {
+        auto store = TRY_OR_FAIL(SessionStore::create(*database));
+        auto home = TRY_OR_FAIL(store->window_opened(0));
+        auto work = TRY_OR_FAIL(store->window_opened(42));
+        (void)open_tab(*store, home, "https://home.example/"sv);
+        (void)open_tab(*store, work, "https://work.example/"sv);
+        auto now = UnixDateTime::now();
+        TRY_OR_FAIL(store->window_closing({ .window_id = home, .closed_at = now, .remaining_spaces = 1 }));
+        TRY_OR_FAIL(store->window_closing({ .window_id = work, .closed_at = now }));
+        store->mark_clean_exit();
+    }
+    auto store = TRY_OR_FAIL(SessionStore::create(*database, SessionLaunchPolicy::Everything));
+    auto plan = store->take_launch_plan();
+    VERIFY(plan.size() == 2);
+    EXPECT_EQ(plan[0].space_id, 0u);
+    EXPECT_EQ(plan[1].space_id, 42u);
+    EXPECT(!store->has_closed_units());
+}
+
 TEST_CASE(a_restart_restores_every_window_once)
 {
     auto database = create_session_database();

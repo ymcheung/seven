@@ -3446,6 +3446,8 @@ void TabBar::update_tab_button_geometry()
 
 void TabBar::toggle_window_maximized()
 {
+    if (forward_space_frame_action(*this, SpaceFrameAction::ToggleMaximized))
+        return;
     auto* top_level_window = window();
     if (top_level_window->isMaximized())
         top_level_window->showNormal();
@@ -3455,6 +3457,8 @@ void TabBar::toggle_window_maximized()
 
 bool TabBar::start_window_move()
 {
+    if (forward_space_frame_action(*this, SpaceFrameAction::Move))
+        return true;
     auto* handle = window()->windowHandle();
     if (!handle)
         return false;
@@ -3739,13 +3743,15 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
 
     if constexpr (!use_native_macos_window_controls()) {
         connect(m_minimize_window_button, &QToolButton::clicked, this, [this] {
-            window()->showMinimized();
+            if (!forward_space_frame_action(*this, SpaceFrameAction::Minimize))
+                window()->showMinimized();
         });
         connect(m_maximize_window_button, &QToolButton::clicked, this, [this] {
             toggle_window_maximized();
         });
         connect(m_close_window_button, &QToolButton::clicked, this, [this] {
-            window()->close();
+            if (!forward_space_frame_action(*this, SpaceFrameAction::Close))
+                window()->close();
         });
     }
 }
@@ -5397,6 +5403,39 @@ void TabWidget::place_toolbar_sidebar_buttons()
     slot.show();
 }
 
+QVariantAnimation* TabWidget::slide_space_tabs(int direction, bool entering)
+{
+    if (m_space_slide) {
+        m_space_slide->stop();
+        m_space_slide->deleteLater();
+    }
+    m_vertical_tab_bar_column_layout->invalidate();
+    m_vertical_tab_bar_column_layout->activate();
+    auto tabs_x = m_tab_bar->x();
+    auto button_x = m_new_tab_button->x();
+    auto offset = direction * m_vertical_tab_bar_column->width();
+    auto place = [this, tabs_x, button_x](int displacement) {
+        if (m_tab_bar->parentWidget() != m_vertical_tab_bar_column)
+            return;
+        m_tab_bar->move(tabs_x + displacement, m_tab_bar->y());
+        m_new_tab_button->move(button_x + displacement, m_new_tab_button->y());
+    };
+    m_space_slide = new QVariantAnimation(this);
+    m_space_slide->setDuration(entering ? Motion::BASE : Motion::FAST);
+    m_space_slide->setEasingCurve(entering ? Motion::enter_easing() : Motion::exit_easing());
+    m_space_slide->setStartValue(entering ? offset : 0);
+    m_space_slide->setEndValue(entering ? 0 : -offset);
+    connect(m_space_slide, &QVariantAnimation::valueChanged, this, [place](QVariant const& value) { place(value.toInt()); });
+    connect(m_space_slide, &QVariantAnimation::finished, this, [this] {
+        m_space_slide = nullptr;
+        m_vertical_tab_bar_column_layout->invalidate();
+        m_vertical_tab_bar_column_layout->activate();
+    });
+    place(entering ? offset : 0);
+    m_space_slide->start(QAbstractAnimation::DeleteWhenStopped);
+    return m_space_slide;
+}
+
 void TabWidget::set_space_bar(SpaceBar* bar)
 {
     m_space_bar = bar;
@@ -6077,6 +6116,8 @@ void TabWidget::update_window_button_icons()
 
 void TabWidget::toggle_window_maximized()
 {
+    if (forward_space_frame_action(*this, SpaceFrameAction::ToggleMaximized))
+        return;
     auto* top_level_window = window();
     if (top_level_window->isMaximized())
         top_level_window->showNormal();
@@ -6087,6 +6128,8 @@ void TabWidget::toggle_window_maximized()
 
 bool TabWidget::start_window_move()
 {
+    if (forward_space_frame_action(*this, SpaceFrameAction::Move))
+        return true;
     auto* handle = window()->windowHandle();
     if (!handle)
         return false;

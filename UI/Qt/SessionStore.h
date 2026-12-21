@@ -161,6 +161,7 @@ public:
         SessionWindowId window_id { 0 };
         i64 active_tab_index { 0 };
         UnixDateTime closed_at;
+        size_t remaining_spaces { 0 };
     };
 
     static ErrorOr<Database::MigrationOutcome> migrate_schema(Database::Database&, Database::MigrationMode = Database::MigrationMode::Apply);

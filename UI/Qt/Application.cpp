@@ -1691,7 +1691,7 @@ static WindowConfiguration window_configuration_for(SessionWindowGeometry const&
     };
 }
 
-BrowserWindow* Application::restore_previous_session(WindowConfiguration const& frontmost_window_configuration)
+BrowserWindow* Application::restore_previous_session(WindowConfiguration const& frontmost_window_configuration, ShowWindow show_window)
 {
     auto plan = session_store(WebView::IsPrivate::No).take_launch_plan();
 
@@ -1703,9 +1703,23 @@ BrowserWindow* Application::restore_previous_session(WindowConfiguration const& 
             ? window_configuration_for(*restored.geometry)
             : (i == plan.size() - 1 ? frontmost_window_configuration : configuration_for_new_window());
 
+        // A profile joining a running frame must never present a top-level
+        // window of its own, even briefly during session recovery.
+        if (frontmost_window && spaces()) {
+            auto id = spaces()->find(spaces()->profile(), restored.space_id).has_value() ? restored.space_id : 0;
+            if (!frontmost_window->has_space(id)) {
+                frontmost_window->switch_space(id, &restored);
+                continue;
+            }
+            if (show_window == ShowWindow::No) {
+                frontmost_window->switch_space(id);
+                frontmost_window->append_restored_tabs(restored);
+                continue;
+            }
+        }
         auto* window = new BrowserWindow({}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, restored.window_id, restored.space_id);
         window->restore_tabs(restored.tabs, restored.active_tab_index);
-        present_window(*window, configuration, ShowWindow::Yes);
+        present_window(*window, configuration, show_window);
         frontmost_window = window;
     }
     return frontmost_window;

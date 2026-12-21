@@ -146,7 +146,7 @@ public:
     void do_window_request(WebView::WindowRequest const&, Function<void(Optional<String> error, Optional<u64> window_key)> on_done);
 
     // Opens the windows startup recovery kept open, and returns the frontmost one, if any.
-    BrowserWindow* restore_previous_session(WindowConfiguration const& frontmost_window_configuration);
+    BrowserWindow* restore_previous_session(WindowConfiguration const& frontmost_window_configuration, ShowWindow = ShowWindow::Yes);
     // After the last run ended unexpectedly, offers to restore the tabs it left open that didn't come back by themselves.
     void offer_to_restore_unexpectedly_closed_tabs();
     void open_startup_tabs(BrowserWindow&, Vector<URL::URL> const&);

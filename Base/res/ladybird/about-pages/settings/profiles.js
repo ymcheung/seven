@@ -31,13 +31,20 @@ const profilesStatus = document.querySelector("#profiles-status");
 const profilesError = document.querySelector("#profiles-error");
 const deleteSyncDialog = document.querySelector("#delete-profile-sync-dialog");
 const deleteSyncTitle = document.querySelector("#delete-profile-sync-title");
-const deleteSyncDescription = document.querySelector("#delete-profile-sync-description");
 const cancelDeleteSync = document.querySelector("#cancel-delete-profile-sync");
 const confirmDeleteSync = document.querySelector("#confirm-delete-profile-sync");
 
 let profiles = null;
 let pendingCommand = "loadProfiles";
 let syncToDelete = null;
+const deleteDialog = document.querySelector("#delete-profile-dialog");
+document.querySelector("#cancel-delete-profile").addEventListener("click", () => deleteDialog.close());
+document.querySelector("#confirm-delete-profile").addEventListener("click", () => {
+    const name = deleteDialog.dataset.profile;
+    if (!deleteDialog.open || !profiles?.isAdmin || name === profiles.current || !profiles.names.includes(name)) return;
+    deleteDialog.close();
+    sendCommand("deleteProfile", name, `Deleting profile “${name}”…`);
+});
 
 function updateControls() {
     const available = profiles !== null && pendingCommand === null;
@@ -115,16 +122,37 @@ function profileIcon(name, avatar) {
     return icon;
 }
 
+function renderSpaces(label, profile) {
+    label.querySelector(".profile-spaces")?.remove();
+    const spaces = profiles.spaces?.[profile];
+    if (!Array.isArray(spaces)) return;
+
+    const list = document.createElement("span");
+    list.className = "profile-spaces description";
+    list.textContent = spaces.length ? "Spaces" : "Couldn’t load Spaces";
+    for (const space of spaces) {
+        const item = document.createElement("span");
+        const icon = space.icon || (space.default ? "🏠" : "🌐");
+        item.textContent = `${icon} ${space.name}`;
+        if (space.default) {
+            item.append(space.hidden ? " (Default · Hidden from sidebar)" : " (Default)");
+        }
+        list.append(item);
+    }
+    label.append(list);
+}
+
 function renderProfiles() {
     const admin = profiles.isAdmin === true;
     const title = admin ? "Profiles" : "Profile";
     document.querySelector("#tab-button-profiles").textContent = title;
     document.querySelector("#tab-profiles").dataset.title = title;
-    document.querySelector("#profile-heading").textContent = admin ? "Profiles on this machine" : "Your profile";
-    document.querySelector("#profile-role").textContent = admin ? "Admin · Current profile" : "";
+    document.querySelector("#profile-heading").textContent = admin ? "Profiles on this device" : "Your profile";
+    document.querySelector("#profile-role").textContent = admin ? "Admin · In use" : "";
     createProfileForm.hidden = !admin;
     createProfileForm.classList.toggle("hidden", !admin);
     currentProfile.textContent = profiles.current;
+    renderSpaces(currentRow.querySelector(".item-name"), profiles.current);
     currentRow.querySelector(".profile-icon")?.remove();
     currentRow.prepend(profileIcon(profiles.current, profiles.avatar));
     for (const button of avatarOptions.children) {
@@ -132,7 +160,7 @@ function renderProfiles() {
     }
     resetAvatar.disabled = !profiles.avatar;
     profileTemporaryNote.hidden = !profiles.temporary;
-    profileSyncState.textContent = profiles.syncId ? "Sync is on for this machine" : "Sync is off";
+    profileSyncState.textContent = profiles.syncId ? "Sync is on" : "Sync is off";
     createProfileSync.hidden = profiles.syncId !== null;
     deleteProfileSync.hidden = profiles.syncId === null;
     profilePeer.hidden = profiles.syncId === null;
@@ -145,6 +173,7 @@ function renderProfiles() {
         const label = document.createElement("span");
         label.className = "item-name";
         label.textContent = name;
+        renderSpaces(label, name);
         const open = document.createElement("button");
         open.className = "secondary-button";
         open.textContent = "Open";
@@ -152,7 +181,16 @@ function renderProfiles() {
         open.addEventListener("click", () => {
             sendCommand("openProfile", name, `Opening profile “${name}”…`);
         });
-        row.append(profileIcon(name, profiles.avatars?.[name]), label, open);
+        const remove = document.createElement("button");
+        remove.className = "secondary-button";
+        remove.textContent = "Delete";
+        remove.setAttribute("aria-label", `Delete profile ${name}`);
+        remove.addEventListener("click", () => {
+            deleteDialog.dataset.profile = name;
+            document.querySelector("#delete-profile-title").textContent = `Delete profile “${name}”?`;
+            deleteDialog.showModal();
+        });
+        row.append(profileIcon(name, profiles.avatars?.[name]), label, open, remove);
         profileList.append(row);
     }
 
@@ -184,7 +222,7 @@ createProfileSync.addEventListener("click", () => {
     if (!profiles || profiles.temporary || profiles.syncId || pendingCommand !== null) {
         return;
     }
-    sendCommand("createProfileSync", null, "Creating sync…");
+    sendCommand("createProfileSync", null, "Turning on sync…");
 });
 
 deleteProfileSync.addEventListener("click", () => {
@@ -193,9 +231,6 @@ deleteProfileSync.addEventListener("click", () => {
     }
     syncToDelete = { syncId: profiles.syncId, profileName: profiles.current };
     deleteSyncTitle.textContent = `Turn off sync for “${syncToDelete.profileName}”?`;
-    deleteSyncDescription.textContent =
-        `This removes the sync setup for “${syncToDelete.profileName}” on this machine and ends its current session. ` +
-        "Your local preferences and browsing data stay here. Other devices keep their data and sync setup.";
     updateControls();
     deleteSyncDialog.showModal();
     cancelDeleteSync.focus();
@@ -239,6 +274,17 @@ document.addEventListener("WebUILoaded", () => {
     ladybird.sendMessage("loadProfiles", null);
 });
 
+function refreshProfileSpaces() {
+    if (pendingCommand === null && !deleteDialog.open && !avatarDialog.open && !deleteSyncDialog.open) {
+        ladybird.sendMessage("loadProfiles", null);
+    }
+}
+
+document.querySelector("#tab-button-profiles").addEventListener("click", refreshProfileSpaces);
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && document.querySelector("#tab-profiles.active")) refreshProfileSpaces();
+});
+
 document.addEventListener("WebUIMessage", event => {
     if (event.detail.name !== "profiles") {
         return;
@@ -246,6 +292,7 @@ document.addEventListener("WebUIMessage", event => {
 
     const { data } = event.detail;
     const completedCommand = pendingCommand;
+    if (deleteDialog.open) deleteDialog.close();
     profiles = data;
     pendingCommand = null;
     profilesError.textContent = data.error ?? "";
@@ -261,13 +308,14 @@ document.addEventListener("WebUIMessage", event => {
         if (data.created) {
             profileName.value = "";
             profilesStatus.textContent = `Created profile “${data.created}”.`;
+        } else if (data.deleted) {
+            profilesStatus.textContent = `Deleted profile “${data.deleted}”.`;
         } else if (data.opened) {
             profilesStatus.textContent = `Opened profile “${data.opened}”.`;
         } else if (completedCommand === "createProfileSync") {
-            profilesStatus.textContent = "Sync created for this machine.";
+            profilesStatus.textContent = "Sync is on. Choose Find devices to connect.";
         } else if (completedCommand === "deleteProfileSync") {
-            profilesStatus.textContent =
-                "Sync is off on this machine. Your local data and other devices are unchanged.";
+            profilesStatus.textContent = "Sync is off. Your settings are saved.";
         } else {
             profilesStatus.textContent = "";
         }

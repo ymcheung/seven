@@ -159,7 +159,7 @@ static ByteString avatar_path(StringView config_directory)
     return LexicalPath::join(config_directory, "Avatar.json"sv).string();
 }
 
-static String read_profile_avatar(StringView config_directory)
+String read_profile_avatar(StringView config_directory)
 {
     auto file = Core::File::open(avatar_path(config_directory), Core::File::OpenMode::Read | Core::File::OpenMode::NoFollow);
     if (file.is_error())
@@ -386,6 +386,17 @@ void SettingsUI::register_interfaces()
             broadcast_profiles_change();
     });
     register_interface("createProfile"sv, [this](auto const& data) { create_profile(data); });
+    register_interface("deleteProfile"sv, [this](auto const& data) {
+        JsonObject result;
+        auto deleted = delete_standard_profile(Application::profile(), data.is_string() ? data.as_string().bytes_as_string_view() : ""sv);
+        if (deleted.is_error())
+            result.set("error"sv, MUST(String::formatted("{}", deleted.error())));
+        else
+            result.set("deleted"sv, data.as_string());
+        send_profiles(move(result));
+        if (!deleted.is_error())
+            broadcast_profiles_change();
+    });
     register_interface("openProfile"sv, [this](auto const& data) { open_profile(data); });
     register_interface("createProfileSync"sv, [this](auto const& data) { create_profile_sync(data); });
     register_interface("deleteProfileSync"sv, [this](auto const& data) { delete_profile_sync(data); });
@@ -621,6 +632,50 @@ void SettingsUI::load_current_settings()
     async_send_message("loadSettings"sv, *m_current_settings);
 }
 
+static JsonArray profile_spaces(StringView directory, StringView profile)
+{
+    JsonArray spaces;
+    auto path = LexicalPath::join(directory, "Spaces.json"sv).string();
+    auto file = Core::File::open(path, Core::File::OpenMode::Read | Core::File::OpenMode::NoFollow);
+    if (file.is_error()) {
+        // SpaceStore creates the default in memory until the first edit.
+        if (file.error().is_errno() && file.error().code() == ENOENT) {
+            JsonObject home;
+            home.set("name"sv, profile);
+            home.set("default"sv, true);
+            home.set("hidden"sv, true);
+            spaces.must_append(move(home));
+        }
+        return spaces;
+    }
+    auto status = file.value()->stat();
+    if (status.is_error() || !S_ISREG(status.value().st_mode) || status.value().st_size > 256 * 1024)
+        return {};
+    auto bytes = file.value()->read_until_eof();
+    if (bytes.is_error())
+        return {};
+    auto catalog = JsonValue::from_string(bytes.value());
+    if (catalog.is_error() || !catalog.value().is_array())
+        return {};
+    for (auto const& entry : catalog.value().as_array().values()) {
+        if (!entry.is_object())
+            return {};
+        auto const& object = entry.as_object();
+        auto id = object.get_u32("id"sv);
+        auto name = object.get_string("name"sv);
+        if (!id.has_value() || !name.has_value() || name->is_empty() || (id.value() == 0) != spaces.is_empty())
+            return {};
+        JsonObject space;
+        space.set("name"sv, *name);
+        if (auto icon = object.get_string("icon"sv); icon.has_value())
+            space.set("icon"sv, *icon);
+        space.set("default"sv, id.value() == 0);
+        space.set("hidden"sv, id.value() == 0 && !object.get_bool("pinned"sv).value_or(false));
+        spaces.must_append(move(space));
+    }
+    return spaces;
+}
+
 void SettingsUI::send_profiles(JsonObject data)
 {
     auto const& profile = Application::profile();
@@ -635,6 +690,9 @@ void SettingsUI::send_profiles(JsonObject data)
             data.set("error"sv, MUST(String::formatted("{}", error)));
     };
 
+    JsonObject spaces;
+    if (!profile.is_temporary())
+        spaces.set(profile.display_name(), profile_spaces(profile.paths().data, profile.identifier()));
     JsonArray names;
     if (admin) {
         auto roots = Profile::standard_roots();
@@ -650,6 +708,8 @@ void SettingsUI::send_profiles(JsonObject data)
                     names.must_append(name.view());
                     if (name == profile.identifier())
                         continue;
+                    auto directory = LexicalPath::join(roots.value().data, "Ladybird"sv, "Profiles"sv, name).string();
+                    spaces.set(name.view(), profile_spaces(directory, name));
                     auto config = LexicalPath::join(roots.value().config, "Ladybird"sv, "Profiles"sv, name).string();
                     auto avatar = read_profile_avatar(config);
                     if (!avatar.is_empty())
@@ -660,6 +720,7 @@ void SettingsUI::send_profiles(JsonObject data)
         }
     }
     data.set("names"sv, move(names));
+    data.set("spaces"sv, move(spaces));
 
     data.set("syncId"sv, JsonValue {});
     auto id = profile.sync_id();
