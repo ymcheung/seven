@@ -76,6 +76,11 @@ static void add_open_url_actions(QMenu& menu, RemoteView& view, URL::URL const& 
 {
     auto view_id = view.view_id();
     add_open_in_new_tab_action(menu, view_id, "Open Link in New Tab"sv, url, navigation);
+    if (WebView::is_url_handled_internally(url)) {
+        add_menu_action(menu, "Open Link in Little Seven"sv, on_view(view_id, [url, navigation](RemoteView& view) {
+            Application::the().open_little_window(url, view.is_private(), navigation);
+        }));
+    }
     if (view.is_private() == WebView::IsPrivate::No) {
         add_menu_action(menu, "Open Link in New Window"sv, on_view(view_id, [url, navigation](RemoteView& view) {
             if (navigation.has_value())

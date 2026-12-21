@@ -48,6 +48,7 @@ add_library(ladybird_impl STATIC
     InputMethodUtils.cpp
     JavaScriptDialog.cpp
     LadybirdButton.cpp
+    LittleWindow.cpp
     LocationEdit.cpp
     Menu.cpp
     NativeTextEditingLineEdit.cpp
@@ -72,6 +73,7 @@ add_library(ladybird_impl STATIC
     SessionStore.cpp
     SelectDropdown.cpp
     SiteSettingsPopover.cpp
+    Spaces.cpp
     StringUtils.cpp
     SuggestionProvider.cpp
     SystemAppearance.cpp

@@ -26,6 +26,7 @@
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/Profile.h>
+#include <LibWebView/ProfileAccess.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/StorageJar.h>
 
@@ -82,6 +83,40 @@ TEST_CASE(named_profile_management)
     EXPECT_EQ(names.size(), 2u);
     EXPECT_EQ(names.at(0), custom.identifier());
     EXPECT_EQ(names.at(1), work.identifier());
+    remove_test_root();
+}
+
+TEST_CASE(only_the_first_named_profile_is_admin)
+{
+    remove_test_root();
+    auto paths = roots();
+    auto temporary = TRY_OR_FAIL(WebView::Profile::create({ .temporary = true }, paths));
+    auto custom = TRY_OR_FAIL(WebView::Profile::create({ .path = LexicalPath::join(test_root(), "custom"sv).string() }, paths));
+    EXPECT(!WebView::is_profile_admin(temporary));
+    EXPECT(!WebView::is_profile_admin(custom));
+    auto first = TRY_OR_FAIL(WebView::Profile::create({ .name = "zebra" }, paths));
+    auto other = TRY_OR_FAIL(WebView::Profile::create_named("alpha"sv, paths));
+    auto standard = TRY_OR_FAIL(WebView::Profile::create({}, paths));
+    EXPECT(WebView::is_profile_admin(first));
+    EXPECT(!WebView::is_profile_admin(other));
+    EXPECT(!WebView::is_profile_admin(standard));
+    auto reopened = TRY_OR_FAIL(WebView::Profile::create({ .name = "zebra" }, paths));
+    EXPECT(WebView::is_profile_admin(reopened));
+    TRY_OR_FAIL(FileSystem::remove(first.paths().data, FileSystem::RecursionMode::Allowed));
+    auto remaining = TRY_OR_FAIL(WebView::Profile::create({ .name = "alpha" }, paths));
+    EXPECT(!WebView::is_profile_admin(remaining));
+    remove_test_root();
+}
+
+TEST_CASE(existing_profile_remains_admin_when_another_is_created)
+{
+    remove_test_root();
+    auto paths = roots();
+    TRY_OR_FAIL(Core::Directory::create(LexicalPath::join(paths.data, "Ladybird/Profiles/personal"sv).string(), Core::Directory::CreateDirectories::Yes));
+    auto other = TRY_OR_FAIL(WebView::Profile::create_named("alice"sv, paths));
+    EXPECT(!WebView::is_profile_admin(other));
+    auto personal = TRY_OR_FAIL(WebView::Profile::create({ .name = "personal" }, paths));
+    EXPECT(WebView::is_profile_admin(personal));
     remove_test_root();
 }
 

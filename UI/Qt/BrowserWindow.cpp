@@ -34,6 +34,7 @@
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/SessionStore.h>
+#include <UI/Qt/Spaces.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
 #if defined(AK_OS_MACOS)
@@ -65,6 +66,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QSurfaceFormat>
 #include <QTabBar>
 #include <QTimer>
@@ -406,15 +408,22 @@ static QIcon const& app_icon(WebView::IsPrivate is_private)
     return cached_icon;
 }
 
-BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, Optional<SessionWindowId> restored_session_window_id)
+BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, Optional<SessionWindowId> restored_session_window_id, u32 space_id)
     : WebView::SettingsObserver(Application::settings())
     , HubWindow(static_cast<QWidget&>(*this))
     , m_is_private(is_private)
+    , m_space_id(space_id)
     , m_tabs_container(new TabWidget(is_private, this))
     , m_is_popup_window(is_popup_window)
 {
     // NB: The toolbar is made before the rest of the window, so it learns of the session's downloads once it is all here.
     toolbar().update_downloads_button();
+
+    if (auto* spaces = Application::the().spaces(); spaces && is_private == WebView::IsPrivate::No && is_popup_window == IsPopupWindow::No) {
+        if (!spaces->find(spaces->profile(), space_id).has_value())
+            m_space_id = 0;
+        m_tabs_container->set_space_bar(new SpaceBar(*this, *spaces));
+    }
 
     // A restored window keeps the session row the store re-adopted for it.
     if (restored_session_window_id.has_value())
@@ -634,6 +643,7 @@ void BrowserWindow::initialize_ladybird_menu()
 
     m_ladybird_menu->addAction(application.new_tab_action());
     m_ladybird_menu->addAction(application.new_window_action());
+    m_ladybird_menu->addAction(application.new_little_window_action());
     m_ladybird_menu->addAction(application.new_private_window_action());
     m_ladybird_menu->addAction(application.reopen_recently_closed_tab_action());
     if (m_is_private == WebView::IsPrivate::Yes) {
@@ -698,6 +708,9 @@ void BrowserWindow::initialize_window_context_menu()
         open_new_tab();
     });
 
+    if (auto* bar = m_tabs_container->space_bar())
+        m_window_context_menu->addAction("New &Space...", bar, [bar] { bar->edit_space(true); });
+
     m_reopen_closed_tab_action = m_window_context_menu->addAction("&Reopen Closed Tab");
     QObject::connect(m_reopen_closed_tab_action, &QAction::triggered, this, [this] {
         Application::the().reopen_recently_closed_tab(this);
@@ -747,9 +760,54 @@ void BrowserWindow::show_window_context_menu(QPoint global_position)
     execute_context_menu(*m_window_context_menu, global_position);
 }
 
+void BrowserWindow::enter_little_window(BrowserWindow* source)
+{
+    VERIFY(tab_count() == 1 && is_regular_window());
+    auto label = m_is_private == WebView::IsPrivate::Yes ? QStringLiteral("Open in Private Window") : QStringLiteral("Open in %1").arg(browser_display_name());
+    auto* action = new QAction(label, this);
+    action->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Return));
+    action->setToolTip(qformatted("{}  {}", action->text(), action->shortcut().toString(QKeySequence::NativeText)));
+    addAction(action);
+    connect(action, &QAction::triggered, this, [this, source = QPointer<BrowserWindow>(source)] {
+        auto can_receive = [this](BrowserWindow* window) {
+            return window && window->isVisible() && window->is_regular_window() && window->is_private() == m_is_private;
+        };
+        auto* target = source.data();
+        if (!can_receive(target)) {
+            target = nullptr;
+            for (auto* widget : QApplication::topLevelWidgets()) {
+                if (auto* window = as_if<BrowserWindow>(widget); can_receive(window)) {
+                    target = window;
+                    break;
+                }
+            }
+        }
+        if (target) {
+            move_tab_to_window(0, *target, target->tab_count());
+            target->bring_to_front();
+            return;
+        }
+        // No full window in this session. Expand in place, keeping the live view.
+        auto configuration = Application::the().configuration_for_new_window();
+        m_tabs_container->set_little_window_action(nullptr);
+        update_tabs_display();
+        set_window_rect(configuration.x, configuration.y, configuration.width, configuration.height);
+        if (configuration.maximized == true)
+            showMaximized();
+    });
+    m_tabs_container->set_little_window_action(action);
+    update_tabs_display();
+}
+
 void BrowserWindow::update_tabs_display()
 {
     auto const& settings = Application::settings().tab_settings();
+    if (is_little_window()) {
+        m_sidebar_layout.clear();
+        m_tabs_container->set_vertical_tabs_enabled(false);
+        m_tabs_container->set_everything_in_sidebar(false);
+        return;
+    }
 
     // Each window's sidebar stays open or collapsed as the user left it there. The setting is the state a new window
     // starts in, and every window takes it again when the layout changes, since that can open the sidebar to show it.
@@ -845,6 +903,151 @@ void BrowserWindow::open_history_entry_in_new_tab(Tab& source_tab, int delta, We
 {
     if (auto step = source_tab.view().history_step_at_delta(delta); step.has_value())
         duplicate_tab(source_tab, activate_tab, *step);
+}
+
+void BrowserWindow::insert_space_tab(Tab& tab, int index)
+{
+    m_tabs_container->insert_tab(index, &tab, tab.title());
+    initialize_tab_buttons(&tab);
+    tab_title_changed(index, tab.title());
+}
+
+void BrowserWindow::select_space(u32 id, RestoredSessionWindow const* restored)
+{
+    auto previous = m_space_id;
+    SpaceTabs outgoing;
+    outgoing.session_id = m_session_window_id;
+    outgoing.selected = max(m_tabs_container->current_index(), 0);
+    for (int i = 0; i < tab_count(); ++i)
+        outgoing.tabs.append(tab_at(i));
+
+    // Keep the selected page until last so removing its neighbours never
+    // selects (and loads) a deferred tab in the outgoing Space.
+    {
+        QSignalBlocker blocker(m_tabs_container);
+        if (m_current_tab)
+            m_current_tab->park_location_editing();
+        for (int i = tab_count() - 1; i >= 0; --i) {
+            if (i != outgoing.selected)
+                m_tabs_container->take_tab(i);
+        }
+        if (tab_count())
+            m_tabs_container->take_tab(0);
+        set_current_tab(nullptr);
+    }
+    m_background_spaces.insert(previous, AK::move(outgoing));
+    m_space_id = id;
+    auto incoming = m_background_spaces.take(id);
+    m_session_window_id = incoming.session_id;
+    if (restored) {
+        m_session_window_id = restored->window_id;
+        restore_tabs(restored->tabs, restored->active_tab_index);
+    } else if (!incoming.tabs.isEmpty()) {
+        insert_space_tab(*incoming.tabs.at(incoming.selected), 0);
+        for (int i = 0; i < incoming.tabs.size(); ++i) {
+            if (i != incoming.selected)
+                insert_space_tab(*incoming.tabs.at(i), i);
+        }
+    } else if (!m_session_window_id.has_value()) {
+        register_window_with_session_store();
+    }
+    if (auto* bar = m_tabs_container->space_bar())
+        bar->space_changed(previous);
+    if (m_session_window_id.has_value())
+        session().window_activated(*m_session_window_id);
+}
+
+void BrowserWindow::switch_space(u32 id, RestoredSessionWindow const* restored)
+{
+    if (id == m_space_id)
+        return;
+    auto batch = batch_reports_to_hub();
+    select_space(id, restored);
+    if (!tab_count())
+        open_new_tab(TabLocation::end());
+    report_window_to_hub();
+}
+
+void BrowserWindow::move_tab_to_space(u32 id)
+{
+    if (id == m_space_id || !m_current_tab)
+        return;
+    cancel_window_close_preflight();
+    auto batch = batch_reports_to_hub();
+    auto previous = m_space_id;
+    auto* selected = m_current_tab;
+    select_space(id, nullptr);
+    auto& source = m_background_spaces[previous];
+    source.tabs.removeOne(selected);
+    source.selected = clamp(source.selected, 0, max(0, static_cast<int>(source.tabs.size()) - 1));
+    auto index = constrain_insertion_index(tab_count(), selected->is_pinned());
+    if (selected->session_tab_id().has_value() && m_session_window_id.has_value())
+        session().tab_moved({ .tab_id = *selected->session_tab_id(), .new_window_id = *m_session_window_id, .ordinal = index });
+    insert_space_tab(*selected, index);
+    m_tabs_container->set_current_tab(selected);
+    sync_session_tab_order();
+    report_window_to_hub();
+}
+
+void BrowserWindow::retire_space(u32 id)
+{
+    if (!id || !has_space(id))
+        return;
+    cancel_window_close_preflight();
+    auto batch = batch_reports_to_hub();
+    auto previous = m_space_id;
+    // Select Home before inserting the rescued tabs. Its existing page (or a
+    // fresh tab for an empty Home) stays selected, even when moving pins.
+    switch_space(0);
+    auto removed = m_background_spaces.take(id);
+    auto* home_tab = m_current_tab;
+    for (auto* tab : removed.tabs) {
+        auto index = constrain_insertion_index(tab_count(), tab->is_pinned());
+        if (tab->session_tab_id().has_value() && m_session_window_id.has_value())
+            session().tab_moved({ .tab_id = *tab->session_tab_id(), .new_window_id = *m_session_window_id, .ordinal = index });
+        insert_space_tab(*tab, index);
+    }
+    if (removed.session_id.has_value()) {
+        if (auto result = session().window_closing({ .window_id = *removed.session_id, .closed_at = UnixDateTime::now() }); result.is_error())
+            dbgln("Unable to retire deleted Space: {}", result.error());
+    }
+    m_tabs_container->set_current_tab(home_tab);
+    sync_session_tab_order();
+    if (previous != id)
+        switch_space(previous);
+    report_window_to_hub();
+}
+
+void BrowserWindow::show_space_containing(Tab* tab)
+{
+    for (auto it = m_background_spaces.cbegin(); it != m_background_spaces.cend(); ++it) {
+        if (it->tabs.contains(tab)) {
+            switch_space(it.key());
+            return;
+        }
+    }
+}
+
+// A background profile may have saved multiple windows for the same
+// Space. Keep their tabs (including pins) together in its one tab strip.
+void BrowserWindow::append_restored_tabs(RestoredSessionWindow const& restored)
+{
+    VERIFY(m_session_window_id.has_value());
+    auto batch = batch_reports_to_hub();
+    Tab* selected = nullptr;
+    for (size_t i = 0; i < restored.tabs.size(); ++i) {
+        auto const& entry = restored.tabs[i];
+        auto index = constrain_insertion_index(tab_count(), entry.pinned);
+        session().tab_moved({ .tab_id = entry.tab_id, .new_window_id = *m_session_window_id, .ordinal = index });
+        auto& tab = create_restored_tab(entry, index, !entry.pinned);
+        if (static_cast<i64>(i) == restored.active_tab_index)
+            selected = &tab;
+    }
+    if (selected)
+        m_tabs_container->set_current_tab(selected);
+    sync_session_tab_order();
+    if (auto result = session().window_closing({ .window_id = restored.window_id, .closed_at = UnixDateTime::now() }); result.is_error())
+        dbgln("Unable to retire merged session: {}", result.error());
 }
 
 void BrowserWindow::restore_tabs(Vector<RestoredSessionTab> const& tabs, i64 active_tab_index)
@@ -1082,6 +1285,12 @@ Tab& BrowserWindow::insert_new_tab(Tab& new_tab, Web::HTML::ActivateTab activate
 
 void BrowserWindow::initialize_tab(Tab* tab, Optional<SessionStore::ReopenedTab> reopened)
 {
+    // A second tab (including one opened by the page) must never be invisible.
+    if (is_little_window() && tab_count() > 1) {
+        m_tabs_container->set_little_window_action(nullptr);
+        update_tabs_display();
+    }
+
     // NB: A tab that had no view, such as a discarded one, has one once it loads.
     QObject::connect(tab, &Tab::loaded, this, [this] {
         report_window_to_hub();
@@ -1146,6 +1355,8 @@ void BrowserWindow::initialize_tab_view(Tab* tab)
     tab->view().on_open_new_view = [this](auto activate_tab, Web::HTML::WebViewHints hints, u64 hub_view_id) {
         if (hints.popup)
             open_popup_window(hints, m_is_private, hub_view_id, *screen());
+        else if (hints.is_blank_target_link && activate_tab == Web::HTML::ActivateTab::Yes)
+            Application::the().new_window({}, Application::configuration_for_little_window(), IsPopupWindow::No, m_is_private, hub_view_id);
         else
             create_new_tab(activate_tab, hub_view_id);
     };
@@ -1246,8 +1457,12 @@ void BrowserWindow::move_tab_to_window(int index, BrowserWindow& target_window, 
     target_window.adopt_tab(*tab, target_index, activate_tab);
     sync_session_tab_order();
 
-    if (m_tabs_container->count() == 0)
-        close();
+    if (m_tabs_container->count() == 0) {
+        if (!m_background_spaces.isEmpty())
+            switch_space(m_background_spaces.firstKey());
+        else
+            close();
+    }
 }
 
 BrowserWindow& BrowserWindow::detach_tab_to_new_window(int index, QPoint global_position, DetachedWindowFollowsPointer follows_pointer)
@@ -1405,9 +1620,11 @@ void BrowserWindow::close_tab_without_keeping_it(int index)
 
 bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for_reopening)
 {
+    if (index < 0 || index >= tab_count())
+        return false;
     cancel_window_close_preflight();
 
-    if (m_tabs_container->count() == 1) {
+    if (m_tabs_container->count() == 1 && m_background_spaces.isEmpty()) {
         QPointer<Tab> tab_to_close = m_tabs_container->tab(index);
         if (!may_stop_active_downloads_on_close())
             return false;
@@ -1438,8 +1655,12 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
         hub->async_closed_tabs_changed();
     tab->deleteLater();
 
-    if (m_tabs_container->count() == 0)
-        close();
+    if (m_tabs_container->count() == 0) {
+        if (!m_background_spaces.isEmpty())
+            switch_space(m_background_spaces.firstKey());
+        else
+            close();
+    }
 
     return true;
 }
@@ -1641,7 +1862,7 @@ void BrowserWindow::activate_first_unpinned_tab()
 
 void BrowserWindow::register_window_with_session_store()
 {
-    if (auto session_window_id = session().window_opened(); session_window_id.is_error())
+    if (auto session_window_id = session().window_opened(m_space_id); session_window_id.is_error())
         dbgln("Unable to register the new window with the session store: {}", session_window_id.error());
     else
         m_session_window_id = session_window_id.value();
@@ -1724,6 +1945,8 @@ void BrowserWindow::update_window_title(QString const& title)
 
 void BrowserWindow::tab_title_changed(int index, QString const& title)
 {
+    if (index < 0)
+        return;
     m_tabs_container->set_tab_text(index, title);
     m_tabs_container->set_tab_tooltip(index, title);
 
@@ -1982,6 +2205,8 @@ void BrowserWindow::update_window_decoration_state()
 
 void BrowserWindow::toggle_window_maximized()
 {
+    if (forward_space_frame_action(*this, SpaceFrameAction::ToggleMaximized))
+        return;
     if (isMaximized())
         showNormal();
     else
@@ -1991,6 +2216,8 @@ void BrowserWindow::toggle_window_maximized()
 
 bool BrowserWindow::start_window_move()
 {
+    if (forward_space_frame_action(*this, SpaceFrameAction::Move))
+        return true;
     auto* handle = windowHandle();
     if (!handle)
         return false;
@@ -2028,6 +2255,8 @@ void BrowserWindow::tab_audio_state_changed(int index)
 void BrowserWindow::update_tab_audio_button(Tab& tab)
 {
     auto index = tab_index(&tab);
+    if (index < 0)
+        return;
     auto* tab_bar = m_tabs_container->tab_bar();
     auto shows_playing_audio = tab.is_loaded() && tab.view().tab_indicator_visible(WebView::TabIndicator::PlayingAudio);
 
@@ -2198,6 +2427,30 @@ void BrowserWindow::exit_fullscreen()
 
     m_tabs_container->update_bookmarks_bar_visibility();
 }
+
+#if defined(AK_OS_WINDOWS)
+bool BrowserWindow::nativeEvent(QByteArray const& type, void* message, qintptr* result)
+{
+    auto const& native = *static_cast<MSG*>(message);
+    if (native.message == space_selection_message() && m_tabs_container && m_tabs_container->space_bar()) {
+        m_tabs_container->space_bar()->remember_selection();
+        *result = 0;
+        return true;
+    }
+    if (native.message == space_activation_message() && m_tabs_container && m_tabs_container->space_bar()) {
+        m_tabs_container->space_bar()->receive_activation(static_cast<u32>(native.wParam), static_cast<WId>(native.lParam));
+        *result = 0;
+        return true;
+    }
+    if (native.message == space_slide_message() && m_tabs_container && m_tabs_container->space_bar()) {
+        if (!SystemAppearance::prefers_reduced_motion())
+            m_tabs_container->slide_space_tabs(native.wParam ? 1 : -1, true);
+        *result = 0;
+        return true;
+    }
+    return QMainWindow::nativeEvent(type, message, result);
+}
+#endif
 
 bool BrowserWindow::event(QEvent* event)
 {
@@ -2728,7 +2981,7 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
     auto active_tab_index = m_window_close_active_tab_index.value_or(static_cast<i64>(max(m_tabs_container->current_index(), 0)));
 
     if (m_is_private == WebView::IsPrivate::No) {
-        if (m_is_popup_window == IsPopupWindow::No) {
+        if (is_regular_window()) {
             Application::settings().set_window_settings({
                 .position = Gfx::IntPoint { pos().x(), pos().y() },
                 .size = Gfx::IntSize { width(), height() },
@@ -2742,6 +2995,23 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
     QMainWindow::closeEvent(event);
 
     if (event->isAccepted() && m_session_window_id.has_value()) {
+        size_t remaining = 0;
+        for (auto const& space : m_background_spaces)
+            remaining += space.session_id.has_value();
+        for (auto const& space : m_background_spaces) {
+            if (!space.session_id.has_value())
+                continue;
+            SessionStore::WindowClosing background {
+                .window_id = *space.session_id,
+                .active_tab_index = space.selected,
+                .closed_at = UnixDateTime::now(),
+                .remaining_spaces = remaining--,
+            };
+            if (auto result = session().window_closing(AK::move(background)); result.is_error())
+                dbgln("Unable to record the closing Space: {}", result.error());
+            for (auto* tab : space.tabs)
+                tab->clear_session_tab_id();
+        }
         SessionStore::WindowClosing closing {
             .window_id = *m_session_window_id,
             .active_tab_index = active_tab_index,
@@ -2845,6 +3115,8 @@ void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> o
                 return;
             }
 
+            if (tab->is_loaded() && tab->view().needs_beforeunload_check())
+                show_space_containing(tab);
             auto index = tab_index(tab);
             if (index < 0) {
                 on_complete(true);
@@ -2879,6 +3151,8 @@ void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> o
         [weak_this] {
             if (!weak_this)
                 return;
+            if (auto* original = weak_this->m_window_close_original_active_tab.data())
+                weak_this->show_space_containing(original);
             weak_this->m_window_close_approved = true;
             if (auto on_complete = AK::move(weak_this->m_window_close_preflight_on_complete)) {
                 // The window stays open until the caller closes it, so it goes back to the tab it showed before the
@@ -2900,6 +3174,7 @@ void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> o
             if (!weak_this)
                 return;
             if (auto* original_tab = weak_this->m_window_close_original_active_tab.data()) {
+                weak_this->show_space_containing(original_tab);
                 auto index = weak_this->tab_index(original_tab);
                 if (index >= 0)
                     weak_this->activate_tab(index);

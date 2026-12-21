@@ -64,6 +64,7 @@
 #include <LibWeb/HTML/Storage.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/TokenizedFeatures.h>
+#include <LibWeb/HTML/WebViewHints.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -406,7 +407,8 @@ WebIDL::ExceptionOr<Window::OpenedWindow> Window::window_open_steps_internal(Utf
         : UserNavigationInvolvement::None;
     // 13. Let targetNavigable and windowType be the result of applying the rules for choosing a navigable given target, sourceDocument's node navigable, and noopener.
     VERIFY(source_document.navigable());
-    auto [target_navigable, window_type] = source_document.navigable()->choose_a_navigable(target, no_opener, ActivateTab::Yes, tokenized_features);
+    auto hints = web_view_hints_from_tokenised_features(tokenized_features);
+    auto [target_navigable, window_type] = source_document.navigable()->choose_a_navigable(target, no_opener, ActivateTab::Yes, hints);
 
     // 14. If targetNavigable is null, then return null.
     if (target_navigable == nullptr)
@@ -417,10 +419,10 @@ WebIDL::ExceptionOr<Window::OpenedWindow> Window::window_open_steps_internal(Utf
         auto& local_target_navigable = as<LocalNavigable>(*target_navigable);
 
         // 1. Set targetNavigable's active browsing context's is popup to the result of checking if a popup window is requested, given tokenizedFeatures.
-        local_target_navigable.active_browsing_context()->set_is_popup(check_if_a_popup_window_is_requested(tokenized_features));
+        local_target_navigable.active_browsing_context()->set_is_popup(hints.popup ? TokenizedFeature::Popup::Yes : TokenizedFeature::Popup::No);
 
         // 2. Set up browsing context features for target browsing context given tokenizedFeatures. [CSSOMVIEW]
-        // NOTE: This is implemented in choose_a_navigable when creating the top level traversable.
+        // NOTE: The browser applies the window hints when creating the top-level traversable.
 
         // 3. If urlRecord is null, then set urlRecord to a URL record representing about:blank.
         if (!url_record.has_value())

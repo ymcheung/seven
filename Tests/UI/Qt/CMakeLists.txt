@@ -35,6 +35,7 @@ set(TEST_SOURCES
     TestHiddenPageSizing.cpp
     TestJavaScriptDialog.cpp
     TestLadybirdMenu.cpp
+    TestLittleWindow.cpp
     TestLocationEdit.cpp
     TestNativeTextEditingLineEdit.cpp
     TestNativeWindowContainerFocus.cpp
@@ -49,6 +50,7 @@ set(TEST_SOURCES
     TestSessionHistorySnapshotStorage.cpp
     TestSessionStore.cpp
     TestSiteSettingsPopover.cpp
+    TestSpaces.cpp
     TestStringUtils.cpp
     TestTabBar.cpp
     TestWebCompatReportReview.cpp

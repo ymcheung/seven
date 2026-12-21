@@ -145,7 +145,9 @@ WindowTree* tree_of_window(HWND window)
         return tree;
 
     WindowTree tree;
-    auto hr = devices->composition_device->CreateTargetForHwnd(window, TRUE, &tree.target);
+    // Keep chrome above this window's backing store but below child HWNDs.
+    // An embedded Space supplies its own sidebar and page.
+    auto hr = devices->composition_device->CreateTargetForHwnd(window, FALSE, &tree.target);
     if (SUCCEEDED(hr))
         hr = devices->composition_device->CreateVisual(&tree.root);
     if (SUCCEEDED(hr))

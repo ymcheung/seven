@@ -73,7 +73,7 @@ function updateControls(message) {
     if (message !== undefined) ui.status.textContent = message;
     const ready = !saving && syncId && settings.appearance !== null && settings.tabs !== null;
     ui.count.textContent = session?.started ? "1" : "0";
-    ui.name.textContent = session?.name ?? "Not discoverable";
+    ui.name.textContent = session?.name ?? "Hidden";
     ui.help.hidden = session !== null;
     ui.direction.hidden = session !== null && session.phase !== "searching";
     ui.pause.hidden = session?.phase !== "live";
@@ -134,13 +134,13 @@ ui.confirm.addEventListener("click", () => {
     ui.cancel.focus();
     ladybird.sendMessage("nearbySync", { type: "confirm" });
 });
-ui.cancel.addEventListener("click", () => disconnect("Pairing cancelled. No preferences were shared."));
+ui.cancel.addEventListener("click", () => disconnect("Cancelled. No settings were shared."));
 ui.disconnect.addEventListener("click", () => disconnect());
 
 export function setProfileSync(value) {
     if (value === syncId) return;
     syncId = value;
-    ui.lastSync.textContent = "Never";
+    ui.lastSync.textContent = "—";
     disconnect();
 }
 
@@ -155,8 +155,8 @@ function findDevices() {
     if (!syncId || session || saving || !settings.appearance || !settings.tabs) return;
     const active = { phase: "claiming", role: null, revision: 0, started: false, name: "Waiting…" };
     session = active;
-    armTimeout(active, "Could not start discovery. Choose Find devices to try again.");
-    updateControls("Preparing to find devices…");
+    armTimeout(active, "Couldn’t start the search. Choose Find devices to try again.");
+    updateControls("Starting search…");
     ladybird.sendMessage("claimSyncSession", syncId);
 }
 
@@ -220,12 +220,12 @@ function showReview(item) {
         }
     }
     document.querySelector("#sync-review-title").textContent = peer
-        ? "Review incoming preferences"
-        : "Restore preferences?";
+        ? "Review changes"
+        : "Restore saved settings?";
     document.querySelector("#sync-review-description").textContent = peer
-        ? "Applying these changes starts two-way sync. Keep your settings to disconnect instead."
-        : "Restoring this copy ends live sync on this profile. Other devices keep their settings.";
-    document.querySelector("#apply-settings").textContent = peer ? "Apply incoming settings" : "Restore settings";
+        ? "Apply these changes to sync both ways. Choose Keep my settings to disconnect."
+        : "Restoring this copy disconnects this profile from sync. Other devices keep their settings.";
+    document.querySelector("#apply-settings").textContent = peer ? "Apply and sync" : "Restore settings";
     ui.dialog.showModal();
     document.querySelector("#keep-settings").focus();
 }
@@ -242,7 +242,7 @@ document.querySelector("#apply-settings").addEventListener("click", () => {
     if (item.peer) {
         applyIncoming(item.peer, item.expected, item.values);
     } else {
-        disconnect("Disconnected for local recovery.");
+        disconnect("Disconnected to restore settings.");
         saving = item;
         updateControls();
         ladybird.sendMessage("restoreSyncPreferences", { id: item.id, expected: item.expected });
@@ -267,7 +267,7 @@ function renderHistory(data) {
     ui.undo.hidden = !historyEntries.some(entry => entry.id === undoId);
     ui.history.replaceChildren();
     if (data.error || historyEntries.length === 0) {
-        ui.historyStatus.textContent = data.error ?? "No recovery copies yet.";
+        ui.historyStatus.textContent = data.error ?? "No saved settings yet.";
         return;
     }
     if (!undoId) ui.historyStatus.textContent = "";
@@ -300,7 +300,7 @@ function applyIncoming(active, expected, values) {
     active.phase = "saving";
     clearTimeout(active.timeout);
     saving = { peer: active, expected, values };
-    updateControls("Saving a recovery copy and applying preferences…");
+    updateControls("Saving a copy before applying changes…");
     ladybird.sendMessage("applySyncPreferences", { syncId, expected, values });
 }
 
@@ -315,8 +315,8 @@ function saved(result) {
     }
     undoId = result.undoId;
     ui.historyStatus.textContent = item.peer
-        ? "Preferences updated. Your previous settings are saved."
-        : "Preferences restored on this machine.";
+        ? "Settings updated. Your previous settings are saved."
+        : "Settings restored on this device.";
     const active = item.peer;
     if (!active || session !== active) {
         updateControls();
@@ -335,7 +335,7 @@ function beginReview(active) {
         send(active, { type: "preview", values: active.baseline, revision: ++active.revision });
         updateControls("Waiting for the other device to review your settings…");
     } else {
-        updateControls("Waiting for the other device’s preferences…");
+        updateControls("Waiting for settings from the other device…");
     }
 }
 
@@ -363,11 +363,11 @@ function sendChanges(active) {
     active.phase = "sending";
     send(active, { type: "change", revision: ++active.revision, values });
     armTimeout(active, "The other device did not save this change. Reconnect to review settings.");
-    updateControls("Syncing preferences…");
+    updateControls("Syncing settings…");
 }
 
 function receive(active, message) {
-    if (!isObject(message)) throw new Error("Invalid peer message.");
+    if (!isObject(message)) throw new Error("Couldn’t read the other device’s message.");
     if (message.type === "pause" && active.phase === "live") {
         pause(active, "Paused. Resume on the other device.", false);
         return;
@@ -386,7 +386,7 @@ function receive(active, message) {
         sendChanges(active);
         return;
     }
-    if (!Number.isSafeInteger(revision)) throw new Error("Missing revision.");
+    if (!Number.isSafeInteger(revision)) throw new Error("The update is incomplete.");
     const values = validatePreferences(message.values);
     if (
         type === "preview" &&
@@ -409,8 +409,8 @@ function receive(active, message) {
         pause(
             active,
             inviter
-                ? "Both devices edited preferences. Resume to compare changes."
-                : "Both devices edited preferences. Resume on the selecting device to compare changes.",
+                ? "Both devices have changes. Resume to compare them."
+                : "Both devices have changes. Resume on the other device to compare them.",
             inviter
         );
         return;
@@ -485,7 +485,7 @@ function nearbyEvent(active, data) {
                 if (session !== active || active.phase !== "searching") return;
                 active.phase = "pairing";
                 armTimeout(active, "Pairing timed out. Find devices to try again.", 120000);
-                updateControls("Preparing to pair with " + device.name + "…");
+                updateControls("Connecting to " + device.name + "…");
                 ui.cancel.focus();
                 ladybird.sendMessage("nearbySync", { type: "select", id: device.id });
             });
@@ -511,7 +511,7 @@ function nearbyEvent(active, data) {
         active.phase = "verifying";
         ui.remoteName.textContent = data.name;
         ui.code.textContent = data.code;
-        armTimeout(active, "Number comparison expired. Find devices to try again.", 120000);
+        armTimeout(active, "Time ran out. Choose Find devices to try again.", 120000);
         updateControls("Confirm on both devices within one minute.");
         ui.verification.focus();
         return;
@@ -529,7 +529,7 @@ function nearbyEvent(active, data) {
     }
     if (data.type === "message") {
         if (!active.started || typeof data.data !== "string" || data.data.length > 8192) {
-            throw new Error("Invalid peer message.");
+            throw new Error("Couldn’t read the other device’s message.");
         }
         receive(active, JSON.parse(data.data));
         return;
@@ -564,7 +564,7 @@ document.addEventListener("WebUIMessage", event => {
             return;
         }
         if (active?.phase === "review" && differs(active.baseline, currentPreferences())) {
-            disconnect("Preferences changed during review. Reconnect to compare again.");
+            disconnect("Settings changed during review. Reconnect to compare again.");
             return;
         }
         if (active?.phase === "live") sendChanges(active);

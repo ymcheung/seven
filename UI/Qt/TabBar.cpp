@@ -34,6 +34,7 @@
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/Motion.h>
 #include <UI/Qt/Popover.h>
+#include <UI/Qt/Spaces.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/TabBar.h>
@@ -3445,6 +3446,8 @@ void TabBar::update_tab_button_geometry()
 
 void TabBar::toggle_window_maximized()
 {
+    if (forward_space_frame_action(*this, SpaceFrameAction::ToggleMaximized))
+        return;
     auto* top_level_window = window();
     if (top_level_window->isMaximized())
         top_level_window->showNormal();
@@ -3454,6 +3457,8 @@ void TabBar::toggle_window_maximized()
 
 bool TabBar::start_window_move()
 {
+    if (forward_space_frame_action(*this, SpaceFrameAction::Move))
+        return true;
     auto* handle = window()->windowHandle();
     if (!handle)
         return false;
@@ -3738,13 +3743,15 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
 
     if constexpr (!use_native_macos_window_controls()) {
         connect(m_minimize_window_button, &QToolButton::clicked, this, [this] {
-            window()->showMinimized();
+            if (!forward_space_frame_action(*this, SpaceFrameAction::Minimize))
+                window()->showMinimized();
         });
         connect(m_maximize_window_button, &QToolButton::clicked, this, [this] {
             toggle_window_maximized();
         });
         connect(m_close_window_button, &QToolButton::clicked, this, [this] {
-            window()->close();
+            if (!forward_space_frame_action(*this, SpaceFrameAction::Close))
+                window()->close();
         });
     }
 }
@@ -3909,6 +3916,30 @@ void TabWidget::set_new_tab_action(QAction* action)
 
     m_new_tab_button->setToolTip(qformatted("New Tab  {}", action->shortcut().toString(QKeySequence::NativeText)));
     connect(m_new_tab_button, &QToolButton::clicked, action, &QAction::trigger);
+}
+
+void TabWidget::set_little_window_action(QAction* action)
+{
+    if (is_little_window() == (action != nullptr))
+        return;
+
+    if (action) {
+        m_open_in_seven_button = new QToolButton(m_tab_bar_row);
+        m_open_in_seven_button->setObjectName("OpenInSeven");
+        m_open_in_seven_button->setDefaultAction(action);
+        m_open_in_seven_button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        m_open_in_seven_button->setIconSize(QSize(14, 14));
+        recreate_icons();
+        m_open_in_seven_button->setAutoRaise(true);
+        m_open_in_seven_button->show();
+    } else {
+        m_open_in_seven_button->defaultAction()->setEnabled(false);
+        m_open_in_seven_button->hide();
+        m_open_in_seven_button->deleteLater();
+        m_open_in_seven_button = nullptr;
+    }
+    m_tab_bar->setVisible(!is_little_window());
+    rebuild_layout();
 }
 
 void TabWidget::set_tab_bar_visible(bool visible)
@@ -4464,6 +4495,14 @@ bool TabWidget::eventFilter(QObject* watched, QEvent* event)
     if (watched == m_tab_bar && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
         place_horizontal_new_tab_button();
 
+    if (event->type() == QEvent::Wheel && m_space_bar && m_space_bar->isVisible() && (watched == m_tab_bar || watched == m_vertical_tab_bar_column)) {
+        auto& wheel = *static_cast<QWheelEvent*>(event);
+        if (m_space_bar->swipe(wheel)) {
+            wheel.accept();
+            return true;
+        }
+    }
+
     if (watched == m_vertical_tab_bar_column && event->type() == QEvent::Resize)
         place_sidebar_toggle_in_corner();
 
@@ -4897,10 +4936,10 @@ void TabWidget::rebuild_layout()
 
     // Keep room for the All Tabs button while a picture stands in for it during a sidebar animation.
     auto all_tabs_button_size_policy = m_all_tabs_button->sizePolicy();
-    all_tabs_button_size_policy.setRetainSizeWhenHidden(m_show_all_tabs_button);
+    all_tabs_button_size_policy.setRetainSizeWhenHidden(m_show_all_tabs_button && !is_little_window());
     m_all_tabs_button->setSizePolicy(all_tabs_button_size_policy);
     place_all_tabs_and_sidebar_toggle();
-    m_all_tabs_button->setVisible(m_show_all_tabs_button);
+    m_all_tabs_button->setVisible(m_show_all_tabs_button && !is_little_window());
     if (m_tab_bar->tab_layout() == TabLayout::Horizontal)
         m_vertical_tabs_toggle_button->hide();
 
@@ -4985,7 +5024,7 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
     // NB: The new tab button is placed by place_horizontal_new_tab_button(), as its gap is measured from the last tab
     //     rather than from that tab's room for its foot. The row leaves room for it after the tab bar.
     m_new_tab_button->setParent(m_tab_bar_row);
-    m_new_tab_button->show();
+    m_new_tab_button->setVisible(!is_little_window());
     auto new_tab_button_room = HORIZONTAL_NEW_TAB_BUTTON_GAP - HORIZONTAL_TAB_END_ROOM + HORIZONTAL_NEW_TAB_BUTTON_SIZE + horizontal_tab_strip_drag_space();
     // The Ladybird button comes first after the traffic lights, and first on the strip where the window controls are
     // on the other side. The all-tabs button follows it.
@@ -5002,8 +5041,13 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
         m_tab_bar_row_layout->addWidget(m_window_controls, 0, use_native_macos_window_controls() ? Qt::AlignVCenter : Qt::AlignBottom);
     add_ladybird_buttons();
     m_tab_bar_row_layout->addWidget(m_tab_bar, 0, Qt::AlignBottom);
-    m_tab_bar_row_layout->addSpacing(new_tab_button_room);
+    if (!is_little_window())
+        m_tab_bar_row_layout->addSpacing(new_tab_button_room);
     m_tab_bar_row_layout->addStretch(1);
+    if (is_little_window()) {
+        m_tab_bar_row_layout->addWidget(m_open_in_seven_button, 0, Qt::AlignVCenter);
+        m_tab_bar_row_layout->addSpacing(12);
+    }
     if (!window_controls_on_left())
         m_tab_bar_row_layout->addWidget(m_window_controls, 0, Qt::AlignBottom);
     place_horizontal_new_tab_button();
@@ -5011,7 +5055,7 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
 
 void TabWidget::place_horizontal_new_tab_button()
 {
-    if (m_tab_bar->tab_layout() != TabLayout::Horizontal)
+    if (is_little_window() || m_tab_bar->tab_layout() != TabLayout::Horizontal)
         return;
 
     // The button is centered on the middle of the tabs, like everything else on the strip.
@@ -5359,6 +5403,46 @@ void TabWidget::place_toolbar_sidebar_buttons()
     slot.show();
 }
 
+QVariantAnimation* TabWidget::slide_space_tabs(int direction, bool entering)
+{
+    if (m_space_slide) {
+        m_space_slide->stop();
+        m_space_slide->deleteLater();
+    }
+    m_vertical_tab_bar_column_layout->invalidate();
+    m_vertical_tab_bar_column_layout->activate();
+    auto tabs_x = m_tab_bar->x();
+    auto button_x = m_new_tab_button->x();
+    auto offset = direction * m_vertical_tab_bar_column->width();
+    auto place = [this, tabs_x, button_x](int displacement) {
+        if (m_tab_bar->parentWidget() != m_vertical_tab_bar_column)
+            return;
+        m_tab_bar->move(tabs_x + displacement, m_tab_bar->y());
+        m_new_tab_button->move(button_x + displacement, m_new_tab_button->y());
+    };
+    m_space_slide = new QVariantAnimation(this);
+    m_space_slide->setDuration(entering ? Motion::BASE : Motion::FAST);
+    m_space_slide->setEasingCurve(entering ? Motion::enter_easing() : Motion::exit_easing());
+    m_space_slide->setStartValue(entering ? offset : 0);
+    m_space_slide->setEndValue(entering ? 0 : -offset);
+    connect(m_space_slide, &QVariantAnimation::valueChanged, this, [place](QVariant const& value) { place(value.toInt()); });
+    connect(m_space_slide, &QVariantAnimation::finished, this, [this] {
+        m_space_slide = nullptr;
+        m_vertical_tab_bar_column_layout->invalidate();
+        m_vertical_tab_bar_column_layout->activate();
+    });
+    place(entering ? offset : 0);
+    m_space_slide->start(QAbstractAnimation::DeleteWhenStopped);
+    return m_space_slide;
+}
+
+void TabWidget::set_space_bar(SpaceBar* bar)
+{
+    m_space_bar = bar;
+    bar->setParent(m_vertical_tab_bar_column);
+    rebuild_layout();
+}
+
 void TabWidget::rebuild_layout_for_vertical_tabs()
 {
     update_vertical_tabs_toggle_icon();
@@ -5475,6 +5559,9 @@ void TabWidget::rebuild_layout_for_vertical_tabs()
     m_vertical_tab_bar_column_layout->addWidget(m_new_tab_button, 0, vertical_tabs_are_on_right() ? Qt::AlignRight : Qt::AlignLeft);
     m_vertical_tab_bar_column_layout->addStretch(1);
 
+    if (m_space_bar)
+        m_vertical_tab_bar_column_layout->addWidget(m_space_bar);
+
     // The toolbar's other buttons sit at the bottom of the sidebar that holds it.
     if (m_vertical_tabs_expanded && toolbar_is_in_sidebar() && !toggle_moves_toolbar()) {
         m_vertical_tab_bar_column_layout->addWidget(&m_toolbar->sidebar_footer());
@@ -5494,6 +5581,15 @@ void TabWidget::paint_vertical_tabs_column()
 
     auto const& chrome = Theme::chrome(*this);
     auto column_rect = m_vertical_tab_bar_column->rect();
+    if (m_space_bar) {
+        auto tint = m_space_bar->accent();
+        QLinearGradient gradient(column_rect.topLeft(), column_rect.bottomLeft());
+        tint.setAlpha(8);
+        gradient.setColorAt(0, tint);
+        tint.setAlpha(42);
+        gradient.setColorAt(1, tint);
+        painter.fillRect(column_rect, gradient);
+    }
     auto page_edge_x = vertical_tabs_are_on_right() ? column_rect.left() : column_rect.right();
 
     // NB: While the sidebar opens or closes, its top row turns between its own color and the toolbar's, which the
@@ -5570,7 +5666,7 @@ void TabWidget::add_page_to_page_column()
 
 void TabWidget::update_bookmarks_bar_visibility()
 {
-    m_bookmarks_bar->set_suppressed(bookmarks_are_in_sidebar());
+    m_bookmarks_bar->set_suppressed(is_little_window() || bookmarks_are_in_sidebar());
 
     auto index = m_page_column_layout->indexOf(m_bookmarks_bar);
     if (m_bookmarks_bar->shows_over_page() && index != -1)
@@ -5881,6 +5977,8 @@ void TabWidget::recreate_icons()
     update_vertical_tabs_toggle_icon();
     auto activity = ChromeStyle::window_activity(*this);
     m_new_tab_button->setIcon(create_chrome_icon(ChromeIcon::NewTab, Theme::chrome_palette(*this), activity));
+    if (is_little_window())
+        m_open_in_seven_button->setIcon(create_chrome_icon(ChromeIcon::ExternalLink, Theme::chrome_palette(*this), activity));
     m_all_tabs_button->setIcon(create_chrome_icon(ChromeIcon::AllTabs, Theme::chrome_palette(*this), activity));
     m_bookmarks_menu_button->setIcon(create_chrome_icon(ChromeIcon::Bookmarks, Theme::chrome_palette(*this), activity));
     update_window_button_icons();
@@ -6018,6 +6116,8 @@ void TabWidget::update_window_button_icons()
 
 void TabWidget::toggle_window_maximized()
 {
+    if (forward_space_frame_action(*this, SpaceFrameAction::ToggleMaximized))
+        return;
     auto* top_level_window = window();
     if (top_level_window->isMaximized())
         top_level_window->showNormal();
@@ -6028,6 +6128,8 @@ void TabWidget::toggle_window_maximized()
 
 bool TabWidget::start_window_move()
 {
+    if (forward_space_frame_action(*this, SpaceFrameAction::Move))
+        return true;
     auto* handle = window()->windowHandle();
     if (!handle)
         return false;

@@ -79,6 +79,7 @@ static SessionTabId open_tab(SessionStore& store, SessionWindowId window, String
 // Takes the schema back to SESSIONS_SCHEMA_DOCUMENT_POLICY_VERSION, so every migration after it runs again.
 static void rewind_sessions_schema_to_version_4(Database::Database& database)
 {
+    MUST(database.execute_raw("ALTER TABLE Sessions DROP COLUMN space_id;"sv));
     MUST(database.execute_raw("ALTER TABLE SessionEntries DROP COLUMN held_local_file_content;"sv));
     MUST(database.execute_raw("DROP TABLE SessionUpgradeInsecureNavigations;"sv));
     MUST(database.execute_raw("ALTER TABLE SessionPolicyContainers DROP COLUMN insecure_requests_policy;"sv));
@@ -111,7 +112,7 @@ TEST_CASE(fresh_database_migrates_to_the_latest_schema)
     for (auto table : { "Sessions"sv, "SessionTabs"sv, "SessionUsedSteps"sv, "SessionHistories"sv, "SessionNestedHistories"sv, "SessionEntries"sv, "SessionUpgradeInsecureNavigations"sv })
         EXPECT(TRY_OR_FAIL(database->table_exists(table)));
 
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
 }
 
 TEST_CASE(deleting_a_session_cascades_through_its_tabs)
@@ -158,7 +159,7 @@ TEST_CASE(version_4_database_migrates_to_the_latest_schema)
     rewind_sessions_schema_to_version_4(*database);
 
     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
     EXPECT(TRY_OR_FAIL(database->table_exists("SessionUpgradeInsecureNavigations"sv)));
     EXPECT_EQ(select_i64(*database, "SELECT pinned FROM SessionTabs WHERE id = 2;"_string), 0);
     EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM Sessions WHERE id = 1 AND width IS NULL;"_string), 1);
@@ -180,10 +181,11 @@ TEST_CASE(version_12_local_file_roots_migrate_to_held_local_file_content)
     TRY_OR_FAIL(database->execute_raw("ALTER TABLE SessionEntries ADD COLUMN local_file_root_path TEXT;"sv));
     TRY_OR_FAIL(database->execute_raw("ALTER TABLE SessionEntries ADD COLUMN local_file_root_scope INTEGER;"sv));
     TRY_OR_FAIL(database->execute_raw("UPDATE SessionEntries SET local_file_root_path = '/tmp', local_file_root_scope = 0 WHERE url = 'file:///tmp/a.html';"sv));
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE Sessions DROP COLUMN space_id;"sv));
     TRY_OR_FAIL(database->execute_raw("UPDATE SchemaVersions SET version = 12 WHERE store = 'Sessions';"sv));
 
     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/a.html';"_string), 1);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'https://b.example/';"_string), 0);
 }
@@ -205,10 +207,11 @@ TEST_CASE(version_13_file_entries_migrate_to_held_local_file_content)
     TRY_OR_FAIL(database->execute_raw("UPDATE SessionEntries SET origin_kind = 3, origin_scheme = 'resource' WHERE url = 'file:///tmp/b.pdf';"sv));
     TRY_OR_FAIL(database->execute_raw("UPDATE SessionEntries SET origin_kind = 3, origin_scheme = 'file' WHERE url = 'file:///tmp/c.html';"sv));
     TRY_OR_FAIL(database->execute_raw("UPDATE SessionEntries SET origin_kind = 1, origin_scheme = NULL WHERE url = 'file:///tmp/missing.html';"sv));
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE Sessions DROP COLUMN space_id;"sv));
     TRY_OR_FAIL(database->execute_raw("UPDATE SchemaVersions SET version = 13 WHERE store = 'Sessions';"sv));
 
     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/a.html';"_string), 1);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/b.pdf';"_string), 1);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/c.html';"_string), 1);
@@ -1572,6 +1575,24 @@ TEST_CASE(a_never_selected_tab_keeps_its_history_across_relaunches)
     EXPECT_EQ(history->current_used_step_index, 1uz);
 }
 
+TEST_CASE(spaces_survive_both_full_session_restore_and_pinned_window_replacement)
+{
+    for (auto policy : { SessionLaunchPolicy::Everything, SessionLaunchPolicy::PinnedOnly }) {
+        auto database = create_session_database();
+        {
+            auto store = TRY_OR_FAIL(SessionStore::create(*database));
+            auto window = TRY_OR_FAIL(store->window_opened(42));
+            auto tab = open_tab(*store, window, "https://work.example/"sv);
+            TRY_OR_FAIL(store->tab_pinned_changed(tab, true));
+            quit_cleanly(*store, { window });
+        }
+        auto store = TRY_OR_FAIL(SessionStore::create(*database, policy));
+        auto plan = store->take_launch_plan();
+        EXPECT_EQ(plan.size(), 1uz);
+        EXPECT_EQ(plan.first().space_id, 42u);
+    }
+}
+
 TEST_CASE(pinned_only_splits_pinned_tabs_from_the_rest)
 {
     auto database = create_session_database();
@@ -1664,6 +1685,28 @@ TEST_CASE(closing_the_last_window_restores_it_at_launch)
     EXPECT_EQ(plan[0].window_id, window);
     EXPECT_EQ(plan[0].tabs.size(), 2uz);
     EXPECT_EQ(plan[0].active_tab_index, 1);
+    EXPECT(!store->has_closed_units());
+}
+
+TEST_CASE(closing_one_window_with_two_spaces_restores_both_collections)
+{
+    auto database = create_session_database();
+    {
+        auto store = TRY_OR_FAIL(SessionStore::create(*database));
+        auto home = TRY_OR_FAIL(store->window_opened(0));
+        auto work = TRY_OR_FAIL(store->window_opened(42));
+        (void)open_tab(*store, home, "https://home.example/"sv);
+        (void)open_tab(*store, work, "https://work.example/"sv);
+        auto now = UnixDateTime::now();
+        TRY_OR_FAIL(store->window_closing({ .window_id = home, .closed_at = now, .remaining_spaces = 1 }));
+        TRY_OR_FAIL(store->window_closing({ .window_id = work, .closed_at = now }));
+        store->mark_clean_exit();
+    }
+    auto store = TRY_OR_FAIL(SessionStore::create(*database, SessionLaunchPolicy::Everything));
+    auto plan = store->take_launch_plan();
+    VERIFY(plan.size() == 2);
+    EXPECT_EQ(plan[0].space_id, 0u);
+    EXPECT_EQ(plan[1].space_id, 42u);
     EXPECT(!store->has_closed_units());
 }
 

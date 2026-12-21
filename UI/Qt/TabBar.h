@@ -317,6 +317,8 @@ private:
     QObject* m_strip_drag_cancellation_filter { nullptr };
 };
 
+class SpaceBar;
+
 class TabWidget final : public QWidget {
     Q_OBJECT
 
@@ -324,6 +326,9 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     TabWidget(WebView::IsPrivate, QWidget* parent);
+    void set_space_bar(SpaceBar*);
+    QVariantAnimation* slide_space_tabs(int direction, bool entering);
+    SpaceBar* space_bar() const { return m_space_bar; }
 
     LadybirdButton& ladybird_button() const { return *m_ladybird_button; }
 
@@ -360,6 +365,8 @@ public:
     void set_tab_icon(int index, QIcon const& icon);
 
     void set_tab_bar_visible(bool visible);
+    bool is_little_window() const { return m_open_in_seven_button; }
+    void set_little_window_action(QAction*);
 
     enum class NotificationBarSlot : u8 {
         SandboxOff,
@@ -486,6 +493,7 @@ private:
 
     QStackedWidget* m_stacked_widget { nullptr };
     QToolButton* m_new_tab_button { nullptr };
+    QToolButton* m_open_in_seven_button { nullptr };
     QToolButton* m_all_tabs_button { nullptr };
     bool m_show_all_tabs_button { true };
     ChromeHeaderButton* m_bookmarks_menu_button { nullptr };
@@ -515,6 +523,8 @@ private:
     bool m_toolbar_follows_page_column { false };
     QWidget* m_tab_bar_row { nullptr };
     QWidget* m_vertical_tabs_reserved_space { nullptr };
+    SpaceBar* m_space_bar { nullptr };
+    QVariantAnimation* m_space_slide { nullptr };
     QWidget* m_vertical_tab_bar_column { nullptr };
     QWidget* m_vertical_tabs_content_separator { nullptr };
     QWidget* m_collapsed_sidebar_top_edge { nullptr };

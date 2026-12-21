@@ -32,6 +32,7 @@ static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_VERSION = 11u;
 static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_ROOTS_VERSION = 12u;
 static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_AGAIN_VERSION = 13u;
 static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_FROM_ORIGIN_VERSION = 14u;
+static constexpr u32 SESSIONS_SCHEMA_SPACES_VERSION = 15u;
 
 // After this many unclean exits in a row, launch restore stops, so a session that crashes the browser doesn't restore
 // into the same crash every time.
@@ -335,6 +336,10 @@ ErrorOr<Database::MigrationOutcome> SessionStore::PersistedStorage::migrate_sche
                 WHERE url LIKE 'file:%' AND (origin_kind IN (2, 4) OR (origin_kind = 3 AND origin_scheme IN ('file', 'resource')));
             )#"sv,
         },
+        {
+            .version = SESSIONS_SCHEMA_SPACES_VERSION,
+            .sql = "ALTER TABLE Sessions ADD COLUMN space_id INTEGER NOT NULL DEFAULT 0;"sv,
+        },
     });
 
     return database.migrate("Sessions"sv, migrations, mode);
@@ -351,7 +356,7 @@ ErrorOr<SessionStore::PersistedStorage> SessionStore::PersistedStorage::create(D
         return Error::from_string_literal("Session storage relies on cascading deletes; open the connection with foreign keys enabled");
 
     Statements statements {};
-    statements.insert_session = TRY(database.prepare_statement("INSERT INTO Sessions (id, kind, closed_time, close_sequence, source_window_id, source_tab_index, origin, active_tab_index) VALUES (:id, :kind, :closed_time, :close_sequence, :source_window_id, :source_tab_index, :origin, :active_tab_index);"sv));
+    statements.insert_session = TRY(database.prepare_statement("INSERT INTO Sessions (id, kind, closed_time, close_sequence, source_window_id, source_tab_index, origin, active_tab_index, space_id) VALUES (:id, :kind, :closed_time, :close_sequence, :source_window_id, :source_tab_index, :origin, :active_tab_index, :space_id);"sv));
     statements.insert_tab = TRY(database.prepare_statement("INSERT INTO SessionTabs (id, session_id, tab_ordinal, active_url, current_used_step_index) VALUES (:id, :session_id, :tab_ordinal, :active_url, :current_used_step_index);"sv));
     statements.insert_tab_if_missing = TRY(database.prepare_statement("INSERT OR IGNORE INTO SessionTabs (id, session_id, tab_ordinal, active_url, current_used_step_index) VALUES (:id, :session_id, :tab_ordinal, :active_url, :current_used_step_index);"sv));
     statements.update_tab_row = TRY(database.prepare_statement("UPDATE SessionTabs SET active_url = :active_url, current_used_step_index = :current_used_step_index, pinned = :pinned WHERE id = :id;"sv));
@@ -375,8 +380,8 @@ ErrorOr<SessionStore::PersistedStorage> SessionStore::PersistedStorage::create(D
     statements.select_session_tabs = TRY(database.prepare_statement("SELECT id, tab_ordinal, active_url, current_used_step_index, pinned FROM SessionTabs WHERE session_id = :session_id ORDER BY tab_ordinal;"sv));
     statements.select_max_activation_sequence = TRY(database.prepare_statement("SELECT MAX(activation_sequence) AS maximum_id FROM Sessions;"sv));
     statements.update_session_geometry = TRY(database.prepare_statement("UPDATE Sessions SET x = :x, y = :y, width = :width, height = :height, maximized = :maximized WHERE id = :id;"sv));
-    statements.select_open_sessions = TRY(database.prepare_statement("SELECT id, active_tab_index, activation_sequence, x, y, width, height, maximized FROM Sessions WHERE kind = :open_window_kind ORDER BY activation_sequence, id;"sv));
-    statements.select_restore_at_launch_session = TRY(database.prepare_statement("SELECT id, active_tab_index, activation_sequence, x, y, width, height, maximized FROM Sessions WHERE kind = :closed_window_kind AND restore_at_launch != 0 ORDER BY close_sequence DESC, id DESC LIMIT 1;"sv));
+    statements.select_open_sessions = TRY(database.prepare_statement("SELECT id, space_id, active_tab_index, activation_sequence, x, y, width, height, maximized FROM Sessions WHERE kind = :open_window_kind ORDER BY activation_sequence, id;"sv));
+    statements.select_restore_at_launch_session = TRY(database.prepare_statement("SELECT id, space_id, active_tab_index, activation_sequence, x, y, width, height, maximized FROM Sessions WHERE kind = :closed_window_kind AND restore_at_launch != 0 ORDER BY close_sequence, id;"sv));
     statements.clear_restore_at_launch = TRY(database.prepare_statement("UPDATE Sessions SET restore_at_launch = 0 WHERE restore_at_launch != 0;"sv));
     statements.clear_startup_recovery_origin = TRY(database.prepare_statement("UPDATE Sessions SET origin = :close_action_origin WHERE origin = :startup_recovery_origin;"sv));
     statements.reopen_closed_session = TRY(database.prepare_statement("UPDATE Sessions SET kind = :open_window_kind, closed_time = 0, close_sequence = 0, source_window_id = NULL, source_tab_index = NULL, origin = :origin WHERE id = :id;"sv));
@@ -751,6 +756,7 @@ ErrorOr<void> SessionStore::PersistedStorage::insert_closed_unit_row(ClosedUnitW
         TRY(bind("source_tab_index"sv, write.source_tab_index));
         TRY(bind("origin"sv, to_underlying(write.origin)));
         TRY(bind("active_tab_index"sv, write.active_tab_index));
+        TRY(bind("space_id"sv, 0));
         return {};
     });
 }
@@ -762,7 +768,7 @@ ErrorOr<void> SessionStore::PersistedStorage::delete_tab_rows(SessionTabId tab_i
     });
 }
 
-ErrorOr<void> SessionStore::PersistedStorage::insert_open_window(SessionWindowId window_id)
+ErrorOr<void> SessionStore::PersistedStorage::insert_open_window(SessionWindowId window_id, u32 space_id)
 {
     return database->try_execute_bound_statement(statements.insert_session, [&](auto& bind) -> ErrorOr<void> {
         TRY(bind("id"sv, window_id));
@@ -773,6 +779,7 @@ ErrorOr<void> SessionStore::PersistedStorage::insert_open_window(SessionWindowId
         TRY(bind("source_tab_index"sv, Optional<i64> {}));
         TRY(bind("origin"sv, to_underlying(ClosedSessionUnit::Origin::CloseAction)));
         TRY(bind("active_tab_index"sv, 0));
+        TRY(bind("space_id"sv, space_id));
         return {};
     });
 }
@@ -1037,6 +1044,7 @@ ErrorOr<SessionStore::RecoveryResult> SessionStore::PersistedStorage::recover_op
         }));
 
         struct Candidate {
+            u32 space_id { 0 };
             SessionWindowId id { 0 };
             i64 active_tab_index { 0 };
             i64 activation_sequence { 0 };
@@ -1047,6 +1055,7 @@ ErrorOr<SessionStore::RecoveryResult> SessionStore::PersistedStorage::recover_op
         auto read_candidate = [&](Database::ResultRow& row, bool was_open) -> ErrorOr<void> {
             auto geometry = read_window_geometry(row);
             candidates.append({
+                .space_id = TRY(row.read_integer<u32>("space_id"sv)),
                 .id = TRY(row.read_integer<SessionWindowId>("id"sv)),
                 .active_tab_index = TRY(row.read_integer<i64>("active_tab_index"sv)),
                 .activation_sequence = TRY(row.read_integer<i64>("activation_sequence"sv)),
@@ -1115,19 +1124,19 @@ ErrorOr<SessionStore::RecoveryResult> SessionStore::PersistedStorage::recover_op
                 window_tabs.extend(move(unpinned_tabs));
                 TRY(reparent_tabs(candidate.id, window_tabs));
                 TRY(write_session_metadata(candidate.id, active_tab_index, candidate.activation_sequence));
-                result.windows.append({ .id = candidate.id, .tabs = move(window_tabs), .active_tab_index = active_tab_index, .activation_sequence = candidate.activation_sequence, .geometry = candidate.geometry });
+                result.windows.append({ .space_id = candidate.space_id, .id = candidate.id, .tabs = move(window_tabs), .active_tab_index = active_tab_index, .activation_sequence = candidate.activation_sequence, .geometry = candidate.geometry });
                 continue;
             }
 
             if (!pinned_tabs.is_empty()) {
                 auto pinned_window_id = TRY(session_id_allocator.allocate());
-                TRY(insert_open_window(pinned_window_id));
+                TRY(insert_open_window(pinned_window_id, candidate.space_id));
                 TRY(reparent_tabs(pinned_window_id, pinned_tabs));
                 auto pinned_active_tab_index = index_as_i64(active_pinned_tab.value_or(0));
                 TRY(write_session_metadata(pinned_window_id, pinned_active_tab_index, candidate.activation_sequence));
                 if (candidate.geometry.has_value())
                     TRY(write_session_geometry(pinned_window_id, *candidate.geometry));
-                result.windows.append({ .id = pinned_window_id, .tabs = move(pinned_tabs), .active_tab_index = pinned_active_tab_index, .activation_sequence = candidate.activation_sequence, .geometry = candidate.geometry });
+                result.windows.append({ .space_id = candidate.space_id, .id = pinned_window_id, .tabs = move(pinned_tabs), .active_tab_index = pinned_active_tab_index, .activation_sequence = candidate.activation_sequence, .geometry = candidate.geometry });
             }
 
             if (unpinned_tabs.is_empty()) {
@@ -1687,7 +1696,7 @@ ErrorOr<void> SessionStore::run_startup_recovery(UnixDateTime recovered_at, Sess
 
     for (auto& window : recovery.windows) {
         m_transient_storage.open_window(window.id);
-        RestoredSessionWindow restored { .window_id = window.id, .tabs = {}, .active_tab_index = window.active_tab_index, .geometry = window.geometry };
+        RestoredSessionWindow restored { .space_id = window.space_id, .window_id = window.id, .tabs = {}, .active_tab_index = window.active_tab_index, .geometry = window.geometry };
         for (auto& tab : window.tabs) {
             restored.tabs.append({ .tab_id = tab.id, .url = tab.url, .pinned = tab.pinned });
             (void)m_transient_storage.open_tab(window.id, tab.id,
@@ -1821,11 +1830,11 @@ ErrorOr<void> SessionStore::drain_window_metadata()
     return {};
 }
 
-ErrorOr<SessionWindowId> SessionStore::window_opened()
+ErrorOr<SessionWindowId> SessionStore::window_opened(u32 space_id)
 {
     auto window_id = TRY(m_session_id_allocator.allocate());
     if (m_persisted_storage.has_value()) {
-        TRY(m_persisted_storage->insert_open_window(window_id));
+        TRY(m_persisted_storage->insert_open_window(window_id, space_id));
         // A window that opens after the last one closed means the closed one no longer counts as left open. The window
         // is already tracked by now, so a failed clear is logged rather than failing the open.
         if (auto result = m_persisted_storage->clear_restore_at_launch(); result.is_error() && WebView::history_debug_enabled())
@@ -2290,7 +2299,7 @@ ErrorOr<void> SessionStore::window_closing(WindowClosing closing)
     closing.active_tab_index = max(closing.active_tab_index, 0);
 
     // The last window closing counts as left open, until another window opens.
-    auto restore_at_launch = m_transient_storage.window_count() == 1;
+    auto restore_at_launch = m_transient_storage.window_count() == closing.remaining_spaces + 1;
 
     auto make_pending_close = [&](SessionCloseSequence close_sequence, bool discard) {
         PendingWindowClose close {

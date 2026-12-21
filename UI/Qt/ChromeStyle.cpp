@@ -1154,6 +1154,17 @@ QWidget#LadybirdVerticalTabBar {{
     border-right: 1px solid {7};
 }}
 
+QWidget#SidebarSpaces QToolButton {{
+    color: {4};
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+}}
+
+QWidget#SidebarSpaces QToolButton:hover {{
+    background: {1};
+}}
+
 QWidget#LadybirdVerticalTabBar[verticalTabsPosition="right"] {{
     border-right: 0;
     border-left: 1px solid {7};
@@ -1200,6 +1211,17 @@ QPushButton#LadybirdTabButton {{
     padding: 0;
 }}
 
+QToolButton#OpenInSeven {{
+    color: {4};
+    background: {1};
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 3px 8px;
+    font-weight: 600;
+}}
+
+QToolButton#OpenInSeven:hover,
+QToolButton#OpenInSeven:focus,
 QToolButton#LadybirdNewTabButton[verticalTabsButton="false"]:hover {{
     color: {4};
     background: {1};
@@ -1213,6 +1235,7 @@ QPushButton#LadybirdTabButton:hover {{
     border-color: transparent;
 }}
 
+QToolButton#OpenInSeven:pressed,
 QToolButton#LadybirdNewTabButton[verticalTabsButton="false"]:pressed {{
     color: {4};
     background: {2};
@@ -2096,13 +2119,18 @@ static constexpr int TOOLTIP_GRACE_PERIOD_MS = 1500;
 // direction selects whatever the pointer is over.
 static constexpr int SUBMENU_DELAY_MS = 150;
 
-// A menu's rows are 26 px tall, their text inset 10 px from each side of the row. Shortcuts and submenu chevrons end at
-// that same inset on the right, so the menu has one right edge.
-static constexpr int MENU_PADDING = 6;
-static constexpr int MENU_RADIUS = 10;
+#if defined(AK_OS_WINDOWS)
+static constexpr int MENU_ROW_HEIGHT = 32;
+static constexpr int MENU_SHADOW_MARGIN = 8;
+#else
 static constexpr int MENU_ROW_HEIGHT = 26;
+static constexpr int MENU_SHADOW_MARGIN = 0;
+#endif
+static constexpr int MENU_PADDING = MENU_SHADOW_MARGIN + 6;
+static constexpr int MENU_RADIUS = 10;
 static constexpr int SELECT_DROPDOWN_ROW_HEIGHT = 22;
 static constexpr int SELECT_DROPDOWN_ROW_VERTICAL_INSET = 3;
+// Shortcuts and submenu chevrons end at the same inset on the right.
 static constexpr int MENU_ROW_INSET = 10;
 static constexpr int MENU_ROW_RADIUS = 6;
 static constexpr int MENU_SEPARATOR_HEIGHT = 11;
@@ -2203,8 +2231,16 @@ static void paint_menu_item(QStyleOptionMenuItem const& item, QPainter& painter,
         painter.drawRoundedRect(QRectF(rect), MENU_ROW_RADIUS, MENU_ROW_RADIUS);
     }
 
-    auto text_color = !enabled ? Theme::chrome().disabled : (selected ? QColor(Qt::white) : panel.text);
-    auto secondary_color = !enabled ? Theme::chrome().disabled : (selected ? QColor(Qt::white) : panel.shortcut);
+    auto text_color = selected ? QColor(Qt::white) : panel.text;
+    auto secondary_color = selected ? QColor(Qt::white) : panel.shortcut;
+    if (!enabled) {
+        auto disabled = Theme::chrome().disabled;
+#if defined(AK_OS_WINDOWS)
+        if (!Theme::has_increased_contrast())
+            disabled = mix(panel.surface, panel.text, 0.42);
+#endif
+        text_color = secondary_color = disabled;
+    }
 
     auto row_content = rect.adjusted(MENU_ROW_INSET, 0, -MENU_ROW_INSET, 0);
 
@@ -2270,19 +2306,34 @@ public:
     virtual void polish(QWidget* widget) override
     {
         QProxyStyle::polish(widget);
-        if (qobject_cast<QMenu*>(widget))
-            widget->setAttribute(Qt::WA_TranslucentBackground);
+        if (!qobject_cast<QMenu*>(widget))
+            return;
+#if defined(AK_OS_WINDOWS)
+        // Windows needs a frameless window for per-pixel alpha. Its native shadow follows the rectangular window.
+        widget->setWindowFlags(widget->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+#endif
+        widget->setAttribute(Qt::WA_TranslucentBackground);
     }
 
     virtual void drawPrimitive(PrimitiveElement element, QStyleOption const* option, QPainter* painter, QWidget const* widget) const override
     {
         if (element == PE_PanelMenu) {
             auto const& panel = Theme::panel();
+            auto rect = QRectF(option->rect).adjusted(MENU_SHADOW_MARGIN, MENU_SHADOW_MARGIN, -MENU_SHADOW_MARGIN, -MENU_SHADOW_MARGIN);
             painter->save();
             painter->setRenderHint(QPainter::Antialiasing, !widget || !shows_opaque_pixels_only(*widget));
+#if defined(AK_OS_WINDOWS)
+            // Fade the shadow outwards in rounded layers, leaving room for its downward offset.
+            auto shadow = rect.translated(0, 2);
+            painter->setPen(Qt::NoPen);
+            for (int spread = MENU_SHADOW_MARGIN - 2; spread >= 0; --spread) {
+                painter->setBrush(QColor(0, 0, 0, 2 * (MENU_SHADOW_MARGIN - spread)));
+                painter->drawRoundedRect(shadow.adjusted(-spread, -spread, spread, spread), MENU_RADIUS + spread, MENU_RADIUS + spread);
+            }
+#endif
             painter->setPen(QPen(over(panel.edge, panel.surface), 1));
             painter->setBrush(panel.surface);
-            painter->drawRoundedRect(QRectF(option->rect).adjusted(0.5, 0.5, -0.5, -0.5), MENU_RADIUS - 0.5, MENU_RADIUS - 0.5);
+            painter->drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), MENU_RADIUS - 0.5, MENU_RADIUS - 0.5);
             painter->restore();
             return;
         }

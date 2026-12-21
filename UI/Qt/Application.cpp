@@ -71,6 +71,7 @@
 #include <UI/Qt/ExtensionWindow.h>
 #include <UI/Qt/ExternalURLHandler.h>
 #include <UI/Qt/HistoryPage.h>
+#include <UI/Qt/LittleWindow.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/PageCard.h>
 #include <UI/Qt/PictureInPictureWindow.h>
@@ -79,6 +80,7 @@
 #include <UI/Qt/ProcessManagerWindow.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/SessionStore.h>
+#include <UI/Qt/Spaces.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/Theme.h>
@@ -121,6 +123,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QClipboard>
+#include <QCursor>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -807,6 +810,8 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
         m_devtools_port = state.devtools_port;
     m_gpu_painting_enabled = state.gpu_painting_enabled;
     m_profile_is_temporary = state.profile_is_temporary;
+    if (!m_profile_is_temporary)
+        m_spaces = SpaceStore::create(state.profile_identifier, state.data_directory);
 #    if defined(AK_OS_MACOS)
     set_profile_application_icon(state.profile_identifier, state.profile_identity, state.profile_is_temporary);
 #    endif
@@ -1027,6 +1032,7 @@ Application::~Application()
         m_application_menu_owner = nullptr;
         // NB: The loader's timers need the QApplication too.
         m_background_tab_loader = nullptr;
+        m_spaces = nullptr;
         m_application = nullptr;
 
         // Messages that arrived while quitting hold on to the connection until an event loop handles them, which none
@@ -1173,6 +1179,8 @@ void Application::create_platform_actions()
 
     m_settings = make<WebView::Settings>(WebView::Settings::create_from_json(WebView::Application::settings().serialize_json()));
     m_profile_is_temporary = WebView::Application::profile().is_temporary();
+    if (!m_profile_is_temporary)
+        m_spaces = SpaceStore::create(WebView::Application::profile().identifier(), WebView::Application::profile().paths().data);
     create_session_store(WebView::Application::profile().paths().data, hub.persists_sessions());
     create_history_store(WebView::Application::profile().paths().data, WebView::Application::browser_options().disable_sql_database == WebView::DisableSQLDatabase::No);
     m_bookmark_store = make<BookmarkStore>(BookmarkStore::create(LexicalPath::join(WebView::Application::profile().paths().config, "Bookmarks.json"sv).string(), *m_favicon_store));
@@ -1411,7 +1419,9 @@ Optional<String> Application::system_font_family() const
 
 BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation, Function<void(BrowserWindow&)> const& arrange)
 {
-    auto* window = new BrowserWindow(initial_urls, is_popup_window, is_private, hub_view_id);
+    auto* window = new BrowserWindow(initial_urls, is_popup_window, is_private, hub_view_id, {}, configuration.space_id);
+    if (configuration.little)
+        window->enter_little_window(active_window_if_any());
     // NB: The Hub hears of the window once, as it shows, with its tabs and its frame as arrange() left them.
     auto batch = window->batch_reports_to_hub();
 
@@ -1681,7 +1691,7 @@ static WindowConfiguration window_configuration_for(SessionWindowGeometry const&
     };
 }
 
-BrowserWindow* Application::restore_previous_session(WindowConfiguration const& frontmost_window_configuration)
+BrowserWindow* Application::restore_previous_session(WindowConfiguration const& frontmost_window_configuration, ShowWindow show_window)
 {
     auto plan = session_store(WebView::IsPrivate::No).take_launch_plan();
 
@@ -1693,9 +1703,23 @@ BrowserWindow* Application::restore_previous_session(WindowConfiguration const& 
             ? window_configuration_for(*restored.geometry)
             : (i == plan.size() - 1 ? frontmost_window_configuration : configuration_for_new_window());
 
-        auto* window = new BrowserWindow({}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, restored.window_id);
+        // A profile joining a running frame must never present a top-level
+        // window of its own, even briefly during session recovery.
+        if (frontmost_window && spaces()) {
+            auto id = spaces()->find(spaces()->profile(), restored.space_id).has_value() ? restored.space_id : 0;
+            if (!frontmost_window->has_space(id)) {
+                frontmost_window->switch_space(id, &restored);
+                continue;
+            }
+            if (show_window == ShowWindow::No) {
+                frontmost_window->switch_space(id);
+                frontmost_window->append_restored_tabs(restored);
+                continue;
+            }
+        }
+        auto* window = new BrowserWindow({}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, restored.window_id, restored.space_id);
         window->restore_tabs(restored.tabs, restored.active_tab_index);
-        present_window(*window, configuration, ShowWindow::Yes);
+        present_window(*window, configuration, show_window);
         frontmost_window = window;
     }
     return frontmost_window;
@@ -1785,7 +1809,7 @@ BrowserWindow* Application::non_private_window_if_any() const
 
 WindowConfiguration Application::configuration_for_new_window() const
 {
-    if (auto* previous_active_window = active_window_if_any(); previous_active_window && previous_active_window->isVisible()) {
+    if (auto* previous_active_window = active_window_if_any(); previous_active_window && previous_active_window->isVisible() && !previous_active_window->is_little_window()) {
         return {
             .x = previous_active_window->pos().x() + new_window_cascade_offset,
             .y = previous_active_window->pos().y() + new_window_cascade_offset,
@@ -1822,6 +1846,26 @@ void Application::open_new_window(WebView::IsPrivate is_private)
 {
     // FIXME: Create a new tab page specific to private windows.
     new_window({ Application::settings().new_tab_page_url() }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private);
+}
+
+WindowConfiguration Application::configuration_for_little_window()
+{
+    auto* screen = QGuiApplication::screenAt(QCursor::pos());
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    auto rect = screen ? little_window_rect(screen->availableGeometry()) : QRect(0, 0, 720, 640);
+    return {
+        .x = rect.x(),
+        .y = rect.y(),
+        .width = rect.width(),
+        .height = rect.height(),
+        .little = true,
+    };
+}
+
+void Application::open_little_window(URL::URL const& url, WebView::IsPrivate is_private, Optional<Web::HTML::PreparedNavigationDescriptor> navigation)
+{
+    new_window({ url }, configuration_for_little_window(), BrowserWindow::IsPopupWindow::No, is_private, {}, ShowWindow::Yes, move(navigation));
 }
 
 void Application::restart_private_browsing_session()

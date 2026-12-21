@@ -36,6 +36,7 @@
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolButton>
 #include <QtCore/qtestsupport_core.h>
 
 using namespace Ladybird;
@@ -60,6 +61,38 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto result = Test::TestSuite::the().main(arguments.argv[0], arguments.strings);
     Test::TestSuite::release();
     return result != 0;
+}
+
+TEST_CASE(little_window_moves_the_live_tab_to_its_origin)
+{
+    auto& app = Application::the();
+    auto& origin = app.new_window({ URL::about_blank() });
+    app.new_little_window_action()->trigger();
+    auto* little = app.active_window_if_any();
+    VERIFY(little && little->is_little_window());
+    EXPECT(little->tab_widget().tab_bar()->isHidden());
+    auto* tab = little->current_tab();
+    VERIFY(tab);
+    EXPECT(tab->url_is_hidden());
+    auto* button = little->findChild<QToolButton*>("OpenInSeven");
+    VERIFY(button);
+    button->click();
+    EXPECT_EQ(origin.tab_count(), 2);
+    EXPECT_EQ(origin.current_tab(), tab);
+}
+
+TEST_CASE(little_window_preserves_privacy_and_reveals_additional_tabs)
+{
+    auto& app = Application::the();
+    app.open_new_window(WebView::IsPrivate::Yes);
+    app.new_little_window_action()->trigger();
+    auto* little = app.active_window_if_any();
+    VERIFY(little && little->is_little_window());
+    EXPECT(little->is_private() == WebView::IsPrivate::Yes);
+    little->open_new_tab();
+    EXPECT_EQ(little->tab_count(), 2);
+    EXPECT(!little->is_little_window());
+    EXPECT(!little->tab_widget().tab_bar()->isHidden());
 }
 
 TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)

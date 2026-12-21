@@ -49,6 +49,7 @@ class CompositorLayersWindow;
 class ExtensionWindow;
 class ProcessManagerWindow;
 class SoftwareUpdater;
+class SpaceStore;
 class WebContentView;
 
 struct WindowConfiguration {
@@ -57,6 +58,8 @@ struct WindowConfiguration {
     Optional<Web::DevicePixels> width {};
     Optional<Web::DevicePixels> height {};
     Optional<bool> maximized {};
+    bool little { false };
+    u32 space_id { 0 };
 };
 
 enum class ShowWindow {
@@ -136,13 +139,14 @@ public:
     // A page's initial navigation, when there is one, starts in place of the first initial URL.
     BrowserWindow& new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {}, Function<void(BrowserWindow&)> const& arrange = {});
     WindowConfiguration configuration_for_new_window() const;
+    SpaceStore* spaces() const { return m_spaces.ptr(); }
     void open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate, Web::HTML::ActivateTab);
     // Does a request of extensions for the tabs and windows, and answers it once it did, after the windows that changed
     // reported to the Hub.
     void do_window_request(WebView::WindowRequest const&, Function<void(Optional<String> error, Optional<u64> window_key)> on_done);
 
     // Opens the windows startup recovery kept open, and returns the frontmost one, if any.
-    BrowserWindow* restore_previous_session(WindowConfiguration const& frontmost_window_configuration);
+    BrowserWindow* restore_previous_session(WindowConfiguration const& frontmost_window_configuration, ShowWindow = ShowWindow::Yes);
     // After the last run ended unexpectedly, offers to restore the tabs it left open that didn't come back by themselves.
     void offer_to_restore_unexpectedly_closed_tabs();
     void open_startup_tabs(BrowserWindow&, Vector<URL::URL> const&);
@@ -150,6 +154,8 @@ public:
 
     void open_new_tab();
     void open_new_window(WebView::IsPrivate);
+    static WindowConfiguration configuration_for_little_window();
+    void open_little_window(URL::URL const&, WebView::IsPrivate, Optional<Web::HTML::PreparedNavigationDescriptor> = {});
     enum class ReopenClosedWindow {
         InNewWindow,
         InTargetWindow,
@@ -217,6 +223,7 @@ public:
 
     QAction* new_tab_action() const { return m_new_tab_action; }
     QAction* new_window_action() const { return m_new_window_action; }
+    QAction* new_little_window_action() const { return m_new_little_window_action; }
     QAction* new_private_window_action() const { return m_new_private_window_action; }
     QAction* reopen_recently_closed_tab_action() const { return m_reopen_recently_closed_tab_action; }
     QAction* search_tabs_action() const { return m_search_tabs_action; }
@@ -420,6 +427,7 @@ private:
 #if defined(LADYBIRD_HAS_SPARKLE)
     OwnPtr<SoftwareUpdater> m_software_updater;
 #endif
+    OwnPtr<SpaceStore> m_spaces;
     OwnPtr<SessionStore> m_session_store;
     OwnPtr<SessionStore> m_private_session_store;
     OwnPtr<WebView::FaviconStore> m_favicon_store;
@@ -448,6 +456,7 @@ private:
 
     QAction* m_new_tab_action { nullptr };
     QAction* m_new_window_action { nullptr };
+    QAction* m_new_little_window_action { nullptr };
     QAction* m_new_private_window_action { nullptr };
     QAction* m_reopen_recently_closed_tab_action { nullptr };
     QAction* m_close_current_tab_action { nullptr };
