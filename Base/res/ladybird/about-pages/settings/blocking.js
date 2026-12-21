@@ -36,7 +36,7 @@ function createListRow(list, removable = false) {
     labelText.textContent = name;
 
     // A list added by the user has no description of its own, so it is described by where it comes from.
-    details.textContent = list.description || (list.url ? new URL(list.url).host : "Local file");
+    details.textContent = list.description || (list.url ? new URL(list.url).host : translateUI("Local file"));
 
     toggle.checked = list.enabled;
     toggle.addEventListener("change", () => {
@@ -45,7 +45,7 @@ function createListRow(list, removable = false) {
 
     const remove = row.querySelector("button");
     if (removable) {
-        remove.setAttribute("aria-label", `Remove ${name}`);
+        remove.setAttribute("aria-label", translateUI("Remove %1", name));
         remove.addEventListener("click", () => ladybird.sendMessage("removeContentBlockerList", list.identifier));
     } else {
         remove.remove();
@@ -68,8 +68,8 @@ function createDisabledSiteRow(site) {
 
     const turnBackOn = document.createElement("button");
     turnBackOn.className = "link-button";
-    turnBackOn.textContent = "Turn back on";
-    turnBackOn.setAttribute("aria-label", `Turn content blocking back on for ${site}`);
+    turnBackOn.textContent = translateUI("Turn back on");
+    turnBackOn.setAttribute("aria-label", translateUI("Turn content blocking back on for %1", site));
     turnBackOn.addEventListener("click", () => {
         ladybird.sendMessage("setContentBlockerEnabledForSite", { site, enabled: true });
     });
@@ -106,7 +106,7 @@ function loadSettings(settings) {
 
     if (Object.hasOwn(settings, "contentBlockerListUpdateInProgress")) {
         updateLists.disabled = settings.contentBlockerListUpdateInProgress;
-        updateLists.innerText = settings.contentBlockerListUpdateInProgress ? "Updating…" : "Update enabled lists";
+        updateLists.innerText = settings.contentBlockerListUpdateInProgress ? translateUI("Updating…") : translateUI("Update enabled lists");
 
         clearInterval(updateTimer);
         if (settings.contentBlockerListUpdateInProgress) {
@@ -132,7 +132,7 @@ addSubscription.addEventListener("click", () => {
     }
     const url = new URL(subscriptionUrl.value);
     if (url.protocol !== "http:" && url.protocol !== "https:") {
-        subscriptionStatus.innerText = "Enter an HTTP or HTTPS URL.";
+        subscriptionStatus.innerText = translateUI("Enter an HTTP or HTTPS URL.");
         return;
     }
     ladybird.sendMessage("addCustomContentBlockerSubscription", subscriptionUrl.value);
@@ -150,7 +150,7 @@ localListPicker.addEventListener("change", async () => {
         return;
     }
     if (file.size > 64 * 1024 * 1024) {
-        localListStatus.innerText = "The selected list is larger than 64 MiB.";
+        localListStatus.innerText = translateUI("The selected list is larger than 64 MiB.");
         localListPicker.value = "";
         return;
     }
@@ -168,7 +168,7 @@ localListPicker.addEventListener("change", async () => {
         serialized.length > maximumPayloadSize ||
         new TextEncoder().encode(serialized).byteLength > maximumPayloadSize
     ) {
-        localListStatus.innerText = "The encoded list is too large to import.";
+        localListStatus.innerText = translateUI("The encoded list is too large to import.");
         localListPicker.value = "";
         return;
     }
@@ -178,12 +178,12 @@ localListPicker.addEventListener("change", async () => {
 
 saveCustomFilters.addEventListener("click", () => {
     if (new TextEncoder().encode(customFilters.value).byteLength > maximumCustomFilterSize) {
-        customFiltersStatus.innerText = "Custom filters must be 4 MiB or smaller.";
+        customFiltersStatus.innerText = translateUI("Custom filters must be 4 MiB or smaller.");
         customFilters.focus();
         return;
     }
     ladybird.sendMessage("setCustomContentBlockerFilters", customFilters.value);
-    customFiltersStatus.innerText = "Saved";
+    customFiltersStatus.innerText = translateUI("Saved");
 });
 
 document.addEventListener("WebUIMessage", event => {

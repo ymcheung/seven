@@ -61,7 +61,7 @@ function showLanguages() {
         const moveUp = document.createElement("button");
         moveUp.className = "dialog-button";
         moveUp.innerHTML = upwardArrowSVG;
-        moveUp.title = "Move up";
+        moveUp.title = translateUI("Move up");
 
         if (index === 0) {
             moveUp.disabled = true;
@@ -74,7 +74,7 @@ function showLanguages() {
         const moveDown = document.createElement("button");
         moveDown.className = "dialog-button";
         moveDown.innerHTML = downwardArrowSVG;
-        moveDown.title = "Move down";
+        moveDown.title = translateUI("Move down");
 
         if (index === LANGUAGES.length - 1) {
             moveDown.disabled = true;
@@ -87,7 +87,7 @@ function showLanguages() {
         const remove = document.createElement("button");
         remove.className = "dialog-button";
         remove.innerHTML = "&times;";
-        remove.title = "Remove";
+        remove.title = translateUI("Remove");
 
         if (LANGUAGES.length <= 1) {
             remove.disabled = true;

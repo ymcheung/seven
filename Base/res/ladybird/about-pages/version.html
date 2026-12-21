@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="@interface-language@" data-browser-name="@browser-name@">
     <head>
         <meta charset="UTF-8" />
         <meta name="color-scheme" content="light dark" />
@@ -744,17 +744,18 @@
                 <a href="about:licenses" target="_blank">Licenses</a>
             </div>
         </div>
+        <script src="resource://ladybird/about-pages/interface-language.js"></script>
         <script type="module">
             const copyButton = document.querySelector("#copy");
             let detailsText = "";
 
             function renderVersionInfo(versionInfo) {
-                document.title = `About ${versionInfo.productName}`;
+                document.title = translateUI("About %1", versionInfo.productName);
                 document.querySelector("#browser-name").innerText = versionInfo.browserName;
-                document.querySelector("#release-stage").innerText = versionInfo.releaseStage || "Development";
+                document.querySelector("#release-stage").innerText = versionInfo.releaseStage || translateUI("Development");
                 document.querySelector("#release-stage").hidden = false;
                 document.querySelector("#browser-version").innerText = versionInfo.browserVersion;
-                document.querySelector("#browser-commit").innerText = `from ${versionInfo.browserCommit.slice(0, 10)}`;
+                document.querySelector("#browser-commit").innerText = translateUI("from %1", versionInfo.browserCommit.slice(0, 10));
                 document.querySelector("#platform").innerText = `${versionInfo.platformName}, ${versionInfo.arch}`;
 
                 // What is copied includes the details a bug report needs beyond what the page shows.

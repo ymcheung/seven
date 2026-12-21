@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="@interface-language@">
     <head>
         <meta charset="UTF-8" />
         <meta name="color-scheme" content="light dark" />
@@ -46,6 +46,7 @@
         <h1>List of About URLs</h1>
         <ul id="page-list"></ul>
 
+        <script src="resource://ladybird/about-pages/interface-language.js"></script>
         <script>
             const pageList = document.querySelector("#page-list");
 
@@ -64,7 +65,7 @@
 
                         const title = document.createElement("span");
                         title.className = "page-title";
-                        title.textContent = page.title;
+                        title.textContent = translateUI(page.title);
 
                         const item = document.createElement("li");
                         item.append(link, title);

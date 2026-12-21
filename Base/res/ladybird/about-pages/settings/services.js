@@ -31,7 +31,7 @@ document.addEventListener("WebUIMessage", event => {
         updateChecks.checked = false;
         updateChecks.disabled = true;
         document.querySelector("#update-checks-description").textContent =
-            "Updates for this browser build are managed externally.";
+            translateUI("Updates for this browser build are managed externally.");
     }
     document.querySelector("#services-paused-note").classList.toggle("hidden", settings.enabled);
 });

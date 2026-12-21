@@ -25,6 +25,7 @@
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
+#include <UI/Qt/InterfaceLanguage.h>
 #include <UI/Qt/LadybirdButton.h>
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
@@ -78,7 +79,7 @@ public:
     ZoomPopover(QWidget* parent, QAction& zoom_level)
         : Popover(parent)
     {
-        setAccessibleName("Page zoom");
+        setAccessibleName(ui_text("Page zoom"));
         card().setObjectName("LadybirdZoomPopover");
         card().setFixedWidth(148);
 
@@ -101,7 +102,7 @@ public:
             });
             return button;
         };
-        controls->addWidget(make_button(ChromeIcon::ZoomOut, "Zoom out", [](ZoomPopover& popover) { if (popover.on_zoom_out) popover.on_zoom_out(); }));
+        controls->addWidget(make_button(ChromeIcon::ZoomOut, ui_text("Zoom out"), [](ZoomPopover& popover) { if (popover.on_zoom_out) popover.on_zoom_out(); }));
 
         auto* level = new QLabel(&card());
         level->setObjectName("LadybirdZoomLevel");
@@ -113,12 +114,12 @@ public:
         QObject::connect(&zoom_level, &QAction::changed, level, update_level);
         update_level();
 
-        controls->addWidget(make_button(ChromeIcon::NewTab, "Zoom in", [](ZoomPopover& popover) { if (popover.on_zoom_in) popover.on_zoom_in(); }));
+        controls->addWidget(make_button(ChromeIcon::NewTab, ui_text("Zoom in"), [](ZoomPopover& popover) { if (popover.on_zoom_in) popover.on_zoom_in(); }));
         layout->addLayout(controls);
 
         auto* footer = new QHBoxLayout;
         footer->addStretch(1);
-        auto* reset = new QPushButton("Reset", &card());
+        auto* reset = new QPushButton(ui_text("Reset"), &card());
         reset->setObjectName("LadybirdPopoverLink");
         reset->setCursor(Qt::PointingHandCursor);
         QObject::connect(reset, &QPushButton::clicked, this, [this] {
@@ -459,18 +460,18 @@ void Tab::initialize(Optional<u64> hub_view_id)
 void Tab::create_tab_context_menu()
 {
     // The application's reload action reloads the current tab, so this one is the tab's own, showing the same shortcuts.
-    auto* reload_tab_action = create_action(*this, "Reload"sv, [this]() {
+    auto* reload_tab_action = create_action(*this, ui_string("Reload"), [this]() {
         if (is_loaded())
             view().reload();
     });
     set_shortcut_hint(*reload_tab_action, *Application::the().reload_action());
 
-    auto* duplicate_tab_action = new QAction("&Duplicate Tab", this);
+    auto* duplicate_tab_action = new QAction(ui_text("&Duplicate Tab"), this);
     QObject::connect(duplicate_tab_action, &QAction::triggered, this, [this]() {
         m_window->duplicate_tab(*this);
     });
 
-    m_pin_tab_action = new QAction("&Pin Tab", this);
+    m_pin_tab_action = new QAction(ui_text("&Pin Tab"), this);
     QObject::connect(m_pin_tab_action, &QAction::triggered, this, [this]() {
         if (m_is_pinned)
             m_window->unpin_tab(*this);
@@ -483,28 +484,28 @@ void Tab::create_tab_context_menu()
         m_window->open_new_tab(BrowserWindow::TabLocation::after_tab(*this));
     });
 
-    auto* mute_tab_action = new QAction("&Mute Tab", this);
+    auto* mute_tab_action = new QAction(ui_text("&Mute Tab"), this);
     QObject::connect(mute_tab_action, &QAction::triggered, this, [this]() {
         if (is_loaded())
             view().toggle_page_mute_state();
     });
 
-    auto* unload_tab_action = new QAction("&Unload Tab", this);
+    auto* unload_tab_action = new QAction(ui_text("&Unload Tab"), this);
     QObject::connect(unload_tab_action, &QAction::triggered, this, [this]() {
         m_window->unload_tab(*this);
     });
 
-    auto* move_to_new_window_action = new QAction("Move to New &Window", this);
+    auto* move_to_new_window_action = new QAction(ui_text("Move to New &Window"), this);
     QObject::connect(move_to_new_window_action, &QAction::triggered, this, [this]() {
         m_window->detach_tab_to_new_window(tab_index(), m_window->mapToGlobal(QPoint(m_window->width() / 4, m_window->height() / 4)));
     });
 
-    auto* copy_link_action = new QAction("Copy &Link", this);
+    auto* copy_link_action = new QAction(ui_text("Copy &Link"), this);
     QObject::connect(copy_link_action, &QAction::triggered, this, [this]() {
         QGuiApplication::clipboard()->setText(qstring_from_ak_string(url().serialize()));
     });
 
-    auto* close_tab_action = new QAction("&Close Tab", this);
+    auto* close_tab_action = new QAction(ui_text("&Close Tab"), this);
     // NB: The shortcuts belong to the application's actions. The menu only shows them.
     close_tab_action->setShortcut(QKeySequence(QKeySequence::Close));
     close_tab_action->setShortcutContext(Qt::WidgetShortcut);
@@ -525,7 +526,7 @@ void Tab::create_tab_context_menu()
         }
     });
 
-    auto* close_other_tabs_action = new QAction("Cl&ose Other Tabs", this);
+    auto* close_other_tabs_action = new QAction(ui_text("Cl&ose Other Tabs"), this);
     QObject::connect(close_other_tabs_action, &QAction::triggered, this, [this]() {
         // As with closing the following tabs, activate this tab first if the current tab is among those closing.
         if (auto* current = m_window->current_tab(); current && current != this && !current->is_pinned())
@@ -538,7 +539,7 @@ void Tab::create_tab_context_menu()
         }
     });
 
-    m_context_menu = new QMenu("Context menu", this);
+    m_context_menu = new QMenu(ui_text("Context menu"), this);
     m_context_menu->addAction(new_tab_action);
     m_context_menu->addSeparator();
     m_context_menu->addAction(reload_tab_action);
@@ -558,13 +559,13 @@ void Tab::create_tab_context_menu()
 
     QObject::connect(m_context_menu, &QMenu::aboutToShow, this, [this, new_tab_action, reload_tab_action, close_following_tabs_action, mute_tab_action, unload_tab_action, move_to_new_window_action]() {
         auto is_horizontal = m_window->tab_widget().tab_bar()->tab_layout() == TabLayout::Horizontal;
-        new_tab_action->setText(is_horizontal ? "New Tab to the &Right" : "New Tab &Below");
-        close_following_tabs_action->setText(is_horizontal ? "Close Tabs to the R&ight" : "Close Tabs B&elow");
+        new_tab_action->setText(is_horizontal ? ui_text("New Tab to the &Right") : ui_text("New Tab &Below"));
+        close_following_tabs_action->setText(is_horizontal ? ui_text("Close Tabs to the R&ight") : ui_text("Close Tabs B&elow"));
 
         // A tab that hasn't loaded has no page to reload or mute yet.
         reload_tab_action->setEnabled(is_loaded());
         mute_tab_action->setEnabled(is_loaded());
-        mute_tab_action->setText(is_loaded() && view().page_mute_state() == Web::HTML::MuteState::Muted ? "Un&mute Tab" : "&Mute Tab");
+        mute_tab_action->setText(is_loaded() && view().page_mute_state() == Web::HTML::MuteState::Muted ? ui_text("Un&mute Tab") : ui_text("&Mute Tab"));
         move_to_new_window_action->setEnabled(m_window->tab_count() > 1);
 
         // The process hosting the tab exits only once every tab it hosts is unloaded, so those tabs go together. A
@@ -573,11 +574,11 @@ void Tab::create_tab_context_menu()
         unload_tab_action->setEnabled(other_view_ids.has_value());
         auto other_tab_count = other_view_ids.has_value() ? other_view_ids->size() : 0;
         if (other_tab_count == 0)
-            unload_tab_action->setText("&Unload Tab");
+            unload_tab_action->setText(ui_text("&Unload Tab"));
         else if (other_tab_count == 1)
-            unload_tab_action->setText("&Unload This and 1 Other Tab from the Same Site");
+            unload_tab_action->setText(ui_text("&Unload This and 1 Other Tab from the Same Site"));
         else
-            unload_tab_action->setText(QString("&Unload This and %1 Other Tabs from the Same Site").arg(other_tab_count));
+            unload_tab_action->setText(ui_text("&Unload This and %1 Other Tabs from the Same Site").arg(other_tab_count));
     });
 }
 
@@ -709,7 +710,7 @@ void Tab::set_window(BrowserWindow& window)
 void Tab::set_pinned(bool pinned)
 {
     m_is_pinned = pinned;
-    m_pin_tab_action->setText(pinned ? "Un&pin Tab" : "&Pin Tab");
+    m_pin_tab_action->setText(pinned ? ui_text("Un&pin Tab") : ui_text("&Pin Tab"));
     if (is_loaded())
         view().set_pinned(pinned);
 }
@@ -777,7 +778,7 @@ QString Tab::title() const
     auto title = m_fixed_title.value_or(m_title);
     // A blank page is what a new tab shows, so it is called a new tab.
     if (!m_fixed_title.has_value() && is_loaded() && view().url() == URL::about_blank() && (title.isEmpty() || title == QStringLiteral("about:blank")))
-        title = "New Tab";
+        title = ui_text("New Tab");
     if (!is_loaded() || !Application::settings().config_variable_as_bool(WebView::ConfigVariableID::ShowWebContentProcessIDInTabTitle))
         return title;
 
@@ -894,7 +895,7 @@ void Tab::update_tab_icon()
 
 void Tab::open_file()
 {
-    auto filename = QFileDialog::getOpenFileUrl(this, "Open file", QDir::homePath(), "All Files (*.*)");
+    auto filename = QFileDialog::getOpenFileUrl(this, ui_text("Open file"), QDir::homePath(), ui_text("All Files (*.*)"));
     if (auto url = ak_url_from_qurl(filename); url.has_value())
         navigate(url.release_value());
 }
@@ -913,7 +914,7 @@ void Tab::set_screen_wake_lock_state(Web::ScreenWakeLockState wake_lock_state)
     case Web::ScreenWakeLockState::Acquired:
         if (m_screen_display_sleep_inhibitor.has_value())
             break;
-        m_screen_display_sleep_inhibitor = WakeLock::DisplaySleepInhibitor::create(WebView::sleep_inhibition_reason("Playing video"sv, url(), view().is_private()));
+        m_screen_display_sleep_inhibitor = WakeLock::DisplaySleepInhibitor::create(WebView::sleep_inhibition_reason(ui_string("Playing video"), url(), view().is_private()));
         break;
     }
 }
@@ -1106,7 +1107,7 @@ void Tab::update_chrome_style()
 void Tab::show_translation_menu()
 {
     if (!m_translation_menu) {
-        m_translation_menu = new QMenu("Translation", this);
+        m_translation_menu = new QMenu(ui_text("Translation"), this);
         view().populate_translation_menu(*m_translation_menu);
         m_location_edit->follow_translation_menu(*m_translation_menu);
     }
@@ -1188,12 +1189,12 @@ static QString explanation_for_page_without_site(URL::URL const& url)
     if (url.scheme() == "about"sv)
         return QStringLiteral("%1 pages have no site settings.").arg(browser_display_name());
     if (url.scheme() == "file"sv)
-        return QStringLiteral("Files on this computer have no site settings.");
+        return ui_text("Files on this computer have no site settings.");
     // NB: A page from a website can still have no origin of its own to keep settings for, for example when its
     //     Content-Security-Policy sandboxes it.
     if (url.scheme().is_one_of("http"sv, "https"sv))
-        return QStringLiteral("This page has no site settings.");
-    return QStringLiteral("Pages that are not from a website have no site settings.");
+        return ui_text("This page has no site settings.");
+    return ui_text("Pages that are not from a website have no site settings.");
 }
 
 void Tab::show_site_settings_popover()
@@ -1280,9 +1281,9 @@ void Tab::show_private_session_popover()
         return;
 
     if (!m_private_session_popover) {
-        m_private_session_popover = new MessagePopover(this, PRIVATE_SESSION_POPOVER_WIDTH, "Start a fresh private session?",
+        m_private_session_popover = new MessagePopover(this, PRIVATE_SESSION_POPOVER_WIDTH, ui_text("Start a fresh private session?"),
             "This closes all private windows and deletes history and other site data from the current private browsing session.",
-            MessagePopover::Action { "Cancel", {} }, { "Start fresh session", [] { Application::the().restart_private_browsing_session(); } });
+            MessagePopover::Action { ui_text("Cancel"), {} }, { ui_text("Start fresh session"), [] { Application::the().restart_private_browsing_session(); } });
     }
 
     m_private_session_popover->update_chrome_style(palette());

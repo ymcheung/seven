@@ -52,7 +52,7 @@ function currentPreferences() {
 
 function validatePreferences(values) {
     if (!isObject(values) || Object.keys(values).some(group => !Object.hasOwn(preferenceRules, group))) {
-        throw new Error("Unsupported settings received.");
+        throw new Error(translateUI("Unsupported settings received."));
     }
     const result = {};
     for (const [group, rules] of Object.entries(preferenceRules)) {
@@ -62,7 +62,7 @@ function validatePreferences(values) {
             Object.keys(fields).some(key => !Object.hasOwn(rules, key) || !rules[key](fields[key])) ||
             Object.keys(rules).some(key => !Object.hasOwn(fields, key))
         ) {
-            throw new Error("Invalid settings received.");
+            throw new Error(translateUI("Invalid settings received."));
         }
         result[group] = preferences(group, fields);
     }
@@ -73,7 +73,7 @@ function updateControls(message) {
     if (message !== undefined) ui.status.textContent = message;
     const ready = !saving && syncId && settings.appearance !== null && settings.tabs !== null;
     ui.count.textContent = session?.started ? "1" : "0";
-    ui.name.textContent = session?.name ?? "Hidden";
+    ui.name.textContent = session?.name ?? translateUI("Hidden");
     ui.help.hidden = session !== null;
     ui.direction.hidden = session !== null && session.phase !== "searching";
     ui.pause.hidden = session?.phase !== "live";
@@ -88,7 +88,7 @@ function updateControls(message) {
     ui.disconnect.hidden = !session?.started;
 }
 
-function disconnect(message = "No device connected.") {
+function disconnect(message = translateUI("No device connected.")) {
     const previous = session;
     session = null;
     if (review?.peer) closeReview();
@@ -130,11 +130,11 @@ ui.confirm.addEventListener("click", () => {
     const active = session;
     if (active?.phase !== "verifying") return;
     active.phase = "confirming";
-    updateControls("Waiting for the other device to confirm the numbers…");
+    updateControls(translateUI("Waiting for the other device to confirm the numbers…"));
     ui.cancel.focus();
     ladybird.sendMessage("nearbySync", { type: "confirm" });
 });
-ui.cancel.addEventListener("click", () => disconnect("Cancelled. No settings were shared."));
+ui.cancel.addEventListener("click", () => disconnect(translateUI("Cancelled. No settings were shared.")));
 ui.disconnect.addEventListener("click", () => disconnect());
 
 export function setProfileSync(value) {
@@ -153,38 +153,39 @@ function armTimeout(active, message, delay = 30000) {
 
 function findDevices() {
     if (!syncId || session || saving || !settings.appearance || !settings.tabs) return;
-    const active = { phase: "claiming", role: null, revision: 0, started: false, name: "Waiting…" };
+    const active = { phase: "claiming", role: null, revision: 0, started: false, name: translateUI("Waiting…") };
     session = active;
-    armTimeout(active, "Couldn’t start the search. Choose Find devices to try again.");
-    updateControls("Starting search…");
+    armTimeout(active, translateUI("Couldn’t start the search. Choose Find devices to try again."));
+    updateControls(translateUI("Starting search…"));
     ladybird.sendMessage("claimSyncSession", syncId);
 }
 
 function send(active, message) {
-    if (session !== active || !active.started) throw new Error("The device is not connected.");
+    if (session !== active || !active.started) throw new Error(translateUI("The device is not connected."));
     ladybird.sendMessage("nearbySync", { type: "message", data: JSON.stringify(message) });
 }
 
 const preferenceLabels = {
-    showAllTabsButton: "Tab search button",
-    showSidebarButton: "Sidebar button",
-    showHomeButton: "Home button",
-    alwaysShowScrollbars: "Always show scrollbars",
-    showBookmarksBar: "Bookmarks bar",
-    interfaceTheme: "Interface theme",
-    websiteColorScheme: "Website color scheme",
-    colorTheme: "Accent color",
-    horizontalTabSize: "Minimum tab width",
-    verticalTabsEnabled: "Vertical tabs",
-    verticalTabsExpandOnHover: "Expand sidebar on hover",
-    verticalTabsPosition: "Sidebar position",
-    everythingInSidebar: "Everything in sidebar",
+    showAllTabsButton: translateUI("Tab search button"),
+    showSidebarButton: translateUI("Sidebar button"),
+    showHomeButton: translateUI("Home button"),
+    alwaysShowScrollbars: translateUI("Always show scrollbars"),
+    showBookmarksBar: translateUI("Bookmarks bar"),
+    interfaceTheme: translateUI("Interface theme"),
+    websiteColorScheme: translateUI("Website color scheme"),
+    colorTheme: translateUI("Accent color"),
+    horizontalTabSize: translateUI("Minimum tab width"),
+    verticalTabsEnabled: translateUI("Vertical tabs"),
+    verticalTabsExpandOnHover: translateUI("Expand sidebar on hover"),
+    verticalTabsPosition: translateUI("Sidebar position"),
+    everythingInSidebar: translateUI("Everything in sidebar"),
 };
 
 function displayValue(value) {
-    if (typeof value === "boolean") return value ? "On" : "Off";
-    if (value === "neutral") return "System";
-    return value.replace(/[A-Z]/g, letter => " " + letter.toLowerCase()).replace(/^./, letter => letter.toUpperCase());
+    if (typeof value === "boolean") return value ? translateUI("On") : translateUI("Off");
+    if (value === "neutral") return translateUI("System");
+    const label = value.replace(/[A-Z]/g, letter => " " + letter.toLowerCase()).replace(/^./, letter => letter.toUpperCase());
+    return translateUI(label);
 }
 
 function differs(left, right) {
@@ -201,7 +202,7 @@ function closeReview() {
 function cancelReview() {
     const peer = review?.peer;
     closeReview();
-    if (peer) disconnect("Kept your settings. No changes were applied.");
+    if (peer) disconnect(translateUI("Kept your settings. No changes were applied."));
 }
 
 function showReview(item) {
@@ -220,12 +221,12 @@ function showReview(item) {
         }
     }
     document.querySelector("#sync-review-title").textContent = peer
-        ? "Review changes"
-        : "Restore saved settings?";
+        ? translateUI("Review changes")
+        : translateUI("Restore saved settings?");
     document.querySelector("#sync-review-description").textContent = peer
-        ? "Apply these changes to sync both ways. Choose Keep my settings to disconnect."
-        : "Restoring this copy disconnects this profile from sync. Other devices keep their settings.";
-    document.querySelector("#apply-settings").textContent = peer ? "Apply and sync" : "Restore settings";
+        ? translateUI("Apply these changes to sync both ways. Choose Keep my settings to disconnect.")
+        : translateUI("Restoring this copy disconnects this profile from sync. Other devices keep their settings.");
+    document.querySelector("#apply-settings").textContent = peer ? translateUI("Apply and sync") : translateUI("Restore settings");
     ui.dialog.showModal();
     document.querySelector("#keep-settings").focus();
 }
@@ -242,7 +243,7 @@ document.querySelector("#apply-settings").addEventListener("click", () => {
     if (item.peer) {
         applyIncoming(item.peer, item.expected, item.values);
     } else {
-        disconnect("Disconnected to restore settings.");
+        disconnect(translateUI("Disconnected to restore settings."));
         saving = item;
         updateControls();
         ladybird.sendMessage("restoreSyncPreferences", { id: item.id, expected: item.expected });
@@ -253,7 +254,7 @@ function reviewSnapshot(entry) {
     if (!entry || !settings.appearance || !settings.tabs || saving) return;
     const expected = currentPreferences();
     if (!differs(expected, entry.values)) {
-        ui.historyStatus.textContent = "This copy already matches your settings.";
+        ui.historyStatus.textContent = translateUI("This copy already matches your settings.");
         return;
     }
     showReview({ id: entry.id, expected, values: entry.values });
@@ -267,7 +268,7 @@ function renderHistory(data) {
     ui.undo.hidden = !historyEntries.some(entry => entry.id === undoId);
     ui.history.replaceChildren();
     if (data.error || historyEntries.length === 0) {
-        ui.historyStatus.textContent = data.error ?? "No saved settings yet.";
+        ui.historyStatus.textContent = data.error ?? translateUI("No saved settings yet.");
         return;
     }
     if (!undoId) ui.historyStatus.textContent = "";
@@ -280,8 +281,8 @@ function renderHistory(data) {
             new Date(entry.time).toLocaleString() + " · " + displayValue(entry.values.appearance.colorTheme);
         const restore = document.createElement("button");
         restore.className = "secondary-button";
-        restore.textContent = "Restore";
-        restore.setAttribute("aria-label", "Restore settings from " + label.textContent);
+        restore.textContent = translateUI("Restore");
+        restore.setAttribute("aria-label", translateUI("Restore settings from ") + label.textContent);
         restore.addEventListener("click", () => reviewSnapshot(entry));
         row.append(label, restore);
         ui.history.append(row);
@@ -292,7 +293,7 @@ function markSynced(active) {
     clearTimeout(active.timeout);
     active.phase = "live";
     ui.lastSync.textContent = new Date().toLocaleTimeString();
-    updateControls("Connected. Changes sync both ways.");
+    updateControls(translateUI("Connected. Changes sync both ways."));
 }
 
 function applyIncoming(active, expected, values) {
@@ -300,7 +301,7 @@ function applyIncoming(active, expected, values) {
     active.phase = "saving";
     clearTimeout(active.timeout);
     saving = { peer: active, expected, values };
-    updateControls("Saving a copy before applying changes…");
+    updateControls(translateUI("Saving a copy before applying changes…"));
     ladybird.sendMessage("applySyncPreferences", { syncId, expected, values });
 }
 
@@ -315,8 +316,8 @@ function saved(result) {
     }
     undoId = result.undoId;
     ui.historyStatus.textContent = item.peer
-        ? "Settings updated. Your previous settings are saved."
-        : "Settings restored on this device.";
+        ? translateUI("Settings updated. Your previous settings are saved.")
+        : translateUI("Settings restored on this device.");
     const active = item.peer;
     if (!active || session !== active) {
         updateControls();
@@ -330,12 +331,12 @@ function saved(result) {
 function beginReview(active) {
     active.phase = "review";
     active.baseline = currentPreferences();
-    armTimeout(active, "Review expired. Reconnect to try again.", 300000);
+    armTimeout(active, translateUI("Review expired. Reconnect to try again."), 300000);
     if (active.role === "offer") {
         send(active, { type: "preview", values: active.baseline, revision: ++active.revision });
-        updateControls("Waiting for the other device to review your settings…");
+        updateControls(translateUI("Waiting for the other device to review your settings…"));
     } else {
-        updateControls("Waiting for settings from the other device…");
+        updateControls(translateUI("Waiting for settings from the other device…"));
     }
 }
 
@@ -348,7 +349,7 @@ function pause(active, message, local) {
 ui.pause.addEventListener("click", () => {
     if (session?.phase !== "live") return;
     send(session, { type: "pause" });
-    pause(session, "Paused. Changes stay on this device until you resume.", true);
+    pause(session, translateUI("Paused. Changes stay on this device until you resume."), true);
 });
 ui.resume.addEventListener("click", () => {
     if (session?.phase !== "paused") return;
@@ -362,14 +363,14 @@ function sendChanges(active) {
     active.baseline = values;
     active.phase = "sending";
     send(active, { type: "change", revision: ++active.revision, values });
-    armTimeout(active, "The other device did not save this change. Reconnect to review settings.");
-    updateControls("Syncing settings…");
+    armTimeout(active, translateUI("The other device did not save this change. Reconnect to review settings."));
+    updateControls(translateUI("Syncing settings…"));
 }
 
 function receive(active, message) {
-    if (!isObject(message)) throw new Error("Couldn’t read the other device’s message.");
+    if (!isObject(message)) throw new Error(translateUI("Couldn’t read the other device’s message."));
     if (message.type === "pause" && active.phase === "live") {
-        pause(active, "Paused. Resume on the other device.", false);
+        pause(active, translateUI("Paused. Resume on the other device."), false);
         return;
     }
     if (message.type === "resume" && active.phase === "peer-paused") {
@@ -386,7 +387,7 @@ function receive(active, message) {
         sendChanges(active);
         return;
     }
-    if (!Number.isSafeInteger(revision)) throw new Error("The update is incomplete.");
+    if (!Number.isSafeInteger(revision)) throw new Error(translateUI("The update is incomplete."));
     const values = validatePreferences(message.values);
     if (
         type === "preview" &&
@@ -409,14 +410,14 @@ function receive(active, message) {
         pause(
             active,
             inviter
-                ? "Both devices have changes. Resume to compare them."
-                : "Both devices have changes. Resume on the other device to compare them.",
+                ? translateUI("Both devices have changes. Resume to compare them.")
+                : translateUI("Both devices have changes. Resume on the other device to compare them."),
             inviter
         );
         return;
     }
     if (type !== "change" || active.phase !== "live" || revision !== active.revision + 1 || review) {
-        throw new Error("Unexpected update.");
+        throw new Error(translateUI("Unexpected update."));
     }
     active.revision = revision;
     applyIncoming(active, active.baseline, values);
@@ -424,9 +425,9 @@ function receive(active, message) {
 
 function nearbyEvent(active, data) {
     if (!active) return;
-    if (!isObject(data)) throw new Error("Invalid device response.");
+    if (!isObject(data)) throw new Error(translateUI("Invalid device response."));
     if (data.type === "closed") {
-        disconnect(typeof data.reason === "string" ? data.reason : "Connection ended. Find devices to reconnect.");
+        disconnect(typeof data.reason === "string" ? data.reason : translateUI("Connection ended. Find devices to reconnect."));
         return;
     }
     if (data.type === "devices") {
@@ -438,7 +439,7 @@ function nearbyEvent(active, data) {
             !Array.isArray(data.devices) ||
             data.devices.length > 100
         ) {
-            throw new Error("Invalid nearby device list.");
+            throw new Error(translateUI("Invalid nearby device list."));
         }
         const ids = new Set();
         for (const device of data.devices) {
@@ -452,7 +453,7 @@ function nearbyEvent(active, data) {
                 !device.name ||
                 device.name.length > 128
             ) {
-                throw new Error("Invalid nearby device list.");
+                throw new Error(translateUI("Invalid nearby device list."));
             }
             ids.add(device.id);
         }
@@ -479,13 +480,13 @@ function nearbyEvent(active, data) {
             choose.className = "secondary-button";
             choose.type = "button";
             choose.dataset.peerId = device.id;
-            choose.textContent = "Choose";
-            choose.setAttribute("aria-label", "Choose " + device.name);
+            choose.textContent = translateUI("Choose");
+            choose.setAttribute("aria-label", translateUI("Choose ") + device.name);
             choose.addEventListener("click", () => {
                 if (session !== active || active.phase !== "searching") return;
                 active.phase = "pairing";
-                armTimeout(active, "Pairing timed out. Find devices to try again.", 120000);
-                updateControls("Connecting to " + device.name + "…");
+                armTimeout(active, translateUI("Pairing timed out. Find devices to try again."), 120000);
+                updateControls(translateUI("Connecting to ") + device.name + "…");
                 ui.cancel.focus();
                 ladybird.sendMessage("nearbySync", { type: "select", id: device.id });
             });
@@ -497,7 +498,7 @@ function nearbyEvent(active, data) {
         return;
     }
     if (data.type === "match") {
-        if (!["searching", "pairing"].includes(active.phase)) throw new Error("Unexpected pairing request.");
+        if (!["searching", "pairing"].includes(active.phase)) throw new Error(translateUI("Unexpected pairing request."));
         if (
             typeof data.name !== "string" ||
             !data.name ||
@@ -506,19 +507,19 @@ function nearbyEvent(active, data) {
             data.code.length !== 6 ||
             !/^[0-9]{6}$/.test(data.code)
         ) {
-            throw new Error("Invalid pairing number. Find devices to try again.");
+            throw new Error(translateUI("Invalid pairing number. Find devices to try again."));
         }
         active.phase = "verifying";
         ui.remoteName.textContent = data.name;
         ui.code.textContent = data.code;
-        armTimeout(active, "Time ran out. Choose Find devices to try again.", 120000);
-        updateControls("Confirm on both devices within one minute.");
+        armTimeout(active, translateUI("Time ran out. Choose Find devices to try again."), 120000);
+        updateControls(translateUI("Confirm on both devices within one minute."));
         ui.verification.focus();
         return;
     }
     if (data.type === "connected") {
         if (active.phase !== "confirming" || !["offer", "answer"].includes(data.role)) {
-            throw new Error("Device connected without number confirmation.");
+            throw new Error(translateUI("Device connected without number confirmation."));
         }
         active.role = data.role;
         active.started = true;
@@ -529,12 +530,12 @@ function nearbyEvent(active, data) {
     }
     if (data.type === "message") {
         if (!active.started || typeof data.data !== "string" || data.data.length > 8192) {
-            throw new Error("Couldn’t read the other device’s message.");
+            throw new Error(translateUI("Couldn’t read the other device’s message."));
         }
         receive(active, JSON.parse(data.data));
         return;
     }
-    throw new Error("Unexpected device response.");
+    throw new Error(translateUI("Unexpected device response."));
 }
 
 document.addEventListener("WebUIMessage", event => {
@@ -545,13 +546,13 @@ document.addEventListener("WebUIMessage", event => {
             if (active?.phase !== "claiming") return;
             if (data.error) return disconnect(data.error);
             active.phase = "searching";
-            armTimeout(active, "Device search expired. Choose Find devices to search again.", 180000);
-            updateControls("Looking for devices. Choose Find devices on your other device too.");
+            armTimeout(active, translateUI("Device search expired. Choose Find devices to search again."), 180000);
+            updateControls(translateUI("Looking for devices. Choose Find devices on your other device too."));
             ladybird.sendMessage("nearbySync", { type: "start" });
             return;
         }
         if (name === "nearbySyncEvent") return nearbyEvent(active, data);
-        if (name === "syncStopped") return disconnect("Sync stopped on this profile.");
+        if (name === "syncStopped") return disconnect(translateUI("Sync stopped on this profile."));
         if (name === "syncHistory") return renderHistory(data);
         if (name === "syncResult") return saved(data);
         if (name !== "loadSettings") return;
@@ -560,11 +561,11 @@ document.addEventListener("WebUIMessage", event => {
             if (Object.hasOwn(data, group)) settings[group] = data[group];
         }
         if (active && data.saveFailed) {
-            disconnect("Settings could not be saved. Sync stopped.");
+            disconnect(translateUI("Settings could not be saved. Sync stopped."));
             return;
         }
         if (active?.phase === "review" && differs(active.baseline, currentPreferences())) {
-            disconnect("Settings changed during review. Reconnect to compare again.");
+            disconnect(translateUI("Settings changed during review. Reconnect to compare again."));
             return;
         }
         if (active?.phase === "live") sendChanges(active);

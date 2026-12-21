@@ -37,7 +37,7 @@ function loadSettings(settings) {
 function updateBrowsingDataSizes(sizes) {
     const totalSize = sizes.totalCacheSize + sizes.totalSiteDataSize;
 
-    browsingDataTotalSize.innerText = `Your browsing data is currently using ${byteFormatter.formatBytes(totalSize)} of disk space`;
+    browsingDataTotalSize.innerText = translateUI("Your browsing data is currently using %1 of disk space", byteFormatter.formatBytes(totalSize));
 
     clearBrowsingDataCachedFilesSize.innerText = ` (remove ${byteFormatter.formatBytes(sizes.cacheSizeSinceRequestedTime)})`;
     clearBrowsingDataSiteDataSize.innerText = ` (remove ${byteFormatter.formatBytes(sizes.siteDataSizeSinceRequestedTime)})`;
@@ -125,7 +125,7 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }
 function updatePasskeys(data) {
     passkeysList.replaceChildren();
     if (!data.available) {
-        passkeysDescription.textContent = "This browser cannot keep passkeys on this device yet.";
+        passkeysDescription.textContent = translateUI("This browser cannot keep passkeys on this device yet.");
         passkeysShow.disabled = true;
         return;
     }
@@ -133,7 +133,7 @@ function updatePasskeys(data) {
     if (data.failed) {
         const failure = document.createElement("p");
         failure.className = "card-group description";
-        failure.textContent = "This browser could not read the passkeys on this device. Try again.";
+        failure.textContent = translateUI("This browser could not read the passkeys on this device. Try again.");
         passkeysList.appendChild(failure);
         return;
     }
@@ -142,7 +142,7 @@ function updatePasskeys(data) {
     if (data.passkeys.length === 0) {
         const empty = document.createElement("p");
         empty.className = "card-group description";
-        empty.textContent = "There are no passkeys in this browser.";
+        empty.textContent = translateUI("There are no passkeys in this browser.");
         passkeysList.appendChild(empty);
         return;
     }
@@ -155,15 +155,15 @@ function updatePasskeys(data) {
         label.textContent = passkey.site;
         const account = document.createElement("p");
         account.className = "description";
-        account.textContent = passkey.account || "No account name";
+        account.textContent = passkey.account || translateUI("No account name");
         label.appendChild(account);
 
         const dates = [];
         if (Object.hasOwn(passkey, "created")) {
-            dates.push(`Created ${dateFormatter.format(new Date(passkey.created))}`);
+            dates.push(translateUI("Created %1", dateFormatter.format(new Date(passkey.created))));
         }
         if (Object.hasOwn(passkey, "lastUsed")) {
-            dates.push(`Last used ${dateFormatter.format(new Date(passkey.lastUsed))}`);
+            dates.push(translateUI("Last used %1", dateFormatter.format(new Date(passkey.lastUsed))));
         }
         if (dates.length > 0) {
             const usage = document.createElement("p");
@@ -174,11 +174,11 @@ function updatePasskeys(data) {
 
         const remove = document.createElement("button");
         remove.className = "secondary-button";
-        remove.textContent = "Remove";
+        remove.textContent = translateUI("Remove");
         const name = passkey.account ? `${passkey.account} on ${passkey.site}` : passkey.site;
-        remove.setAttribute("aria-label", `Remove the passkey for ${name}`);
+        remove.setAttribute("aria-label", translateUI("Remove the passkey for %1", name));
         remove.addEventListener("click", () => {
-            if (!window.confirm(`Remove the passkey for ${name}? You can then no longer sign in with it.`)) {
+            if (!window.confirm(translateUI("Remove the passkey for %1? You can then no longer sign in with it.", name))) {
                 return;
             }
             ladybird.sendMessage("removePasskey", passkey.id);
@@ -205,6 +205,6 @@ document.addEventListener("WebUIMessage", event => {
     } else if (event.detail.name === "loadPasskeys") {
         updatePasskeys(event.detail.data);
     } else if (event.detail.name === "passkeyRemovalFailed") {
-        window.alert("This browser could not remove the passkey. It is still on this device.");
+        window.alert(translateUI("This browser could not remove the passkey. It is still on this device."));
     }
 });

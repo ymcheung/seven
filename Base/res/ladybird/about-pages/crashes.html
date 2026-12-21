@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="@interface-language@" data-browser-name="@browser-name@">
     <head>
         <title>Crash Reports</title>
         <link rel="icon" type="image/svg+xml" href="resource://icons/16x16/page-crashes.svg" />
@@ -362,6 +362,7 @@
             </section>
         </template>
 
+        <script src="resource://ladybird/about-pages/interface-language.js"></script>
         <script type="module">
             const reportsElement = document.querySelector("#reports");
             const emptyElement = document.querySelector("#empty");
@@ -396,12 +397,12 @@
                 const age = now - then;
                 const daysAgo = Math.round((startOfDay(now) - startOfDay(then)) / day);
 
-                if (age < minute) return "Just now";
+                if (age < minute) return translateUI("Just now");
                 if (age < hour) return `${plural(Math.floor(age / minute), "minute")} ago`;
                 if (daysAgo === 0) return `${plural(Math.floor(age / hour), "hour")} ago`;
                 if (daysAgo === 1) {
                     const time = then.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-                    return `Yesterday, ${time}`;
+                    return translateUI("Yesterday, %1", time);
                 }
                 return `${daysAgo} days ago`;
             }
@@ -427,7 +428,7 @@
                 input.value = website;
                 label.append(input);
 
-                if (isOnlyWebsite) label.append("Include website address");
+                if (isOnlyWebsite) label.append(translateUI("Include website address"));
 
                 const address = document.createElement("span");
                 address.className = "report-website-address";
@@ -501,7 +502,7 @@
                         ladybird.sendMessage("showReport", group().names[0]);
                     } else {
                         reportText.classList.add("hidden");
-                        showButton.textContent = "Show report";
+                        showButton.textContent = translateUI("Show report");
                         updateCard(card, group());
                     }
                 });
@@ -516,11 +517,11 @@
                 // Only the latest report of a group is shown, so say what stands behind it.
                 const reportTextNote = card.querySelector(".report-text-note");
                 const reportIsHidden = card.querySelector(".report-text").classList.contains("hidden");
-                reportTextNote.textContent = `Showing the latest of ${group.names.length}. The others are the same crash.`;
+                reportTextNote.textContent = translateUI("Showing the latest of %1. The others are the same crash.", group.names.length);
                 reportTextNote.classList.toggle("hidden", reportIsHidden || group.names.length === 1);
 
                 const status = card.querySelector(".report-status");
-                status.textContent = group.isSending ? "Sending…" : group.couldNotSend ? "Couldn’t send" : "";
+                status.textContent = group.isSending ? translateUI("Sending…") : group.couldNotSend ? translateUI("Couldn’t send") : "";
                 status.classList.toggle("failed", !group.isSending && group.couldNotSend);
 
                 card.querySelectorAll(".report-delete, .report-send").forEach(button => {
@@ -593,7 +594,7 @@
                     const reportText = card.querySelector(".report-text");
                     reportText.textContent = text;
                     reportText.classList.remove("hidden");
-                    card.querySelector(".report-show").textContent = "Hide report";
+                    card.querySelector(".report-show").textContent = translateUI("Hide report");
                     updateCard(card, group);
                 }
             });

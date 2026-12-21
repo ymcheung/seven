@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="@interface-language@">
     <head>
         <meta charset="UTF-8" />
         <meta name="color-scheme" content="light dark" />
@@ -225,6 +225,7 @@
             </div>
         </div>
 
+        <script src="resource://ladybird/about-pages/interface-language.js"></script>
         <script>
             const featuresElement = document.querySelector("#feature-grid");
             const headingRow = featuresElement.querySelector(".heading");
@@ -254,9 +255,9 @@
                     const blockingFeature = document.createElement("span");
                     blockingFeature.className = "status-feature";
                     blockingFeature.textContent = feature.blocked_by;
-                    state.append("Blocked by ", blockingFeature);
+                    state.append(translateUI("Blocked by "), blockingFeature);
                 } else if (feature.forced) {
-                    state.textContent = "Enabled (forced)";
+                    state.textContent = translateUI("Enabled (forced)");
                 } else {
                     state.textContent = feature.state;
                 }
@@ -300,7 +301,7 @@
                         if (feature.id === focusedFeatureId) toggleToFocus = toggle;
                         const isCollapsed = collapsed.has(feature.id);
                         toggle.textContent = isCollapsed ? "▸" : "▾";
-                        toggle.title = `${isCollapsed ? "Show" : "Hide"} the features that depend on this one`;
+                        toggle.title = isCollapsed ? translateUI("Show dependent features") : translateUI("Hide dependent features");
                         toggle.addEventListener("click", () => {
                             if (collapsed.has(feature.id)) collapsed.delete(feature.id);
                             else collapsed.add(feature.id);
@@ -349,8 +350,8 @@
             }
 
             function physicalDeviceType(value) {
-                const types = ["Other", "Integrated GPU", "Discrete GPU", "Virtual GPU", "CPU"];
-                return types[value] ?? `Unknown (${value})`;
+                const types = [translateUI("Other"), translateUI("Integrated GPU"), translateUI("Discrete GPU"), translateUI("Virtual GPU"), "CPU"];
+                return types[value] ?? translateUI("Unknown (%1)", value);
             }
 
             function vulkanVersion(value) {
@@ -372,7 +373,7 @@
             }
 
             function yesNo(value) {
-                return value ? "Yes" : "No";
+                return value ? translateUI("Yes") : translateUI("No");
             }
 
             function appendSection(title, entries) {
@@ -411,17 +412,17 @@
                         type: "file",
                         video: { contentType, width: 1920, height: 1080, bitrate: 8_000_000, framerate: 30 },
                     });
-                    if (!info.supported) return "Not supported";
-                    return info.powerEfficient ? "Hardware" : "Software";
+                    if (!info.supported) return translateUI("Not supported");
+                    return info.powerEfficient ? translateUI("Hardware") : translateUI("Software");
                 } catch {
-                    return "Unknown";
+                    return translateUI("Unknown");
                 }
             }
 
             function appendVideoDecodingSection() {
                 const descriptions = appendSection(
-                    "Video decoding at 1080p",
-                    videoDecodingQueries.map(([name]) => [name, "Checking…"])
+                    translateUI("Video decoding at 1080p"),
+                    videoDecodingQueries.map(([name]) => [name, translateUI("Checking…")])
                 );
                 videoDecodingQueries.forEach(([, contentType], index) => {
                     describeVideoDecoding(contentType).then(text => {
@@ -433,8 +434,8 @@
             // What the GPU reported for decoding a codec through Vulkan, worded after Vulkan's flags, before any feature
             // decided whether to use it.
             function describeVulkanVideoDecoding(codec) {
-                if (!codec.supported) return "Not supported";
-                const capabilities = ["Supported"];
+                if (!codec.supported) return translateUI("Not supported");
+                const capabilities = [translateUI("Supported")];
                 if (codec.dpb_and_output_coincide) capabilities.push("DPB and output coincide");
                 if (codec.dpb_and_output_distinct) capabilities.push("DPB and output distinct");
                 if (codec.dpb_supports_drm_format_modifiers) capabilities.push("DPB supports DRM format modifiers");
@@ -443,7 +444,7 @@
 
             function describeGpuVideoDecoding(gpu) {
                 if (gpu.cannot_decode_video_because)
-                    return [["Vulkan video decoding", gpu.cannot_decode_video_because]];
+                    return [[translateUI("Vulkan video decoding"), gpu.cannot_decode_video_because]];
                 return [
                     ["H.264 through Vulkan", describeVulkanVideoDecoding(gpu.h264)],
                     ["HEVC through Vulkan", describeVulkanVideoDecoding(gpu.h265)],
@@ -456,7 +457,7 @@
                 return [
                     ["libavcodec", libraryVersion(ffmpeg.avcodec_version)],
                     ["libavutil", libraryVersion(ffmpeg.avutil_version)],
-                    ["Has a Vulkan decoder built for its version", yesNo(ffmpeg.has_vulkan_decoder_for_its_version)],
+                    [translateUI("Has a Vulkan decoder built for its version"), yesNo(ffmpeg.has_vulkan_decoder_for_its_version)],
                 ];
             }
 
@@ -464,35 +465,35 @@
                 systemElement.replaceChildren();
                 const facts = report.facts;
 
-                if (report.probe_failure) appendSection("Probe", [["Failure", report.probe_failure]]);
+                if (report.probe_failure) appendSection(translateUI("Probe"), [[translateUI("Failure"), report.probe_failure]]);
 
                 const gpu = facts.gpu;
                 if (!report.describes_gpu) {
-                    appendSection("GPU", [["Device", "Not described by this build"]]);
+                    appendSection("GPU", [[translateUI("Device"), translateUI("Not described by this build")]]);
                 } else if (gpu) {
                     appendSection("GPU", [
-                        ["Device", gpu.device_name],
-                        ["Device type", physicalDeviceType(gpu.device_type)],
-                        ["Vendor and device ID", `${hex(gpu.vendor_id)}:${hex(gpu.device_id)}`],
-                        ["Driver", `${gpu.driver_name} ${gpu.driver_info} (driver ID ${gpu.driver_id})`],
+                        [translateUI("Device"), gpu.device_name],
+                        [translateUI("Device type"), physicalDeviceType(gpu.device_type)],
+                        [translateUI("Vendor and device ID"), `${hex(gpu.vendor_id)}:${hex(gpu.device_id)}`],
+                        [translateUI("Driver"), `${gpu.driver_name} ${gpu.driver_info} (driver ID ${gpu.driver_id})`],
                         [
-                            "Driver version",
+                            translateUI("Driver version"),
                             `${driverVersion(gpu.driver_id, gpu.driver_version)} (${hex(gpu.driver_version, 8)})`,
                         ],
                         ["Vulkan", vulkanVersion(gpu.api_version)],
-                        ["Identity", gpu.device_identity],
+                        [translateUI("Identity"), gpu.device_identity],
                         ["YCbCr sampling", yesNo(gpu.supports_ycbcr_sampling)],
                         ["Video maintenance 2", yesNo(gpu.supports_video_maintenance2)],
                         ...describeGpuVideoDecoding(gpu),
                     ]);
                 } else if (!report.probe_failure) {
-                    appendSection("GPU", [["Device", "None described"]]);
+                    appendSection("GPU", [[translateUI("Device"), translateUI("None described")]]);
                 }
 
                 if (report.describes_ffmpeg) {
-                    if (facts.bundled_ffmpeg) appendSection("Bundled FFmpeg", describeFFmpeg(facts.bundled_ffmpeg));
-                    if (facts.system_ffmpeg) appendSection("System FFmpeg", describeFFmpeg(facts.system_ffmpeg));
-                    else appendSection("System FFmpeg", [["Library", "None found"]]);
+                    if (facts.bundled_ffmpeg) appendSection(translateUI("Bundled FFmpeg"), describeFFmpeg(facts.bundled_ffmpeg));
+                    if (facts.system_ffmpeg) appendSection(translateUI("System FFmpeg"), describeFFmpeg(facts.system_ffmpeg));
+                    else appendSection(translateUI("System FFmpeg"), [[translateUI("Library"), translateUI("None found")]]);
                 }
 
                 appendVideoDecodingSection();

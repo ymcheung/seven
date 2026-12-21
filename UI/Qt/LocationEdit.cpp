@@ -13,6 +13,7 @@
 #include <UI/Qt/Autocomplete.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/Icon.h>
+#include <UI/Qt/InterfaceLanguage.h>
 #include <UI/Qt/LocationEdit.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/Motion.h>
@@ -437,9 +438,9 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
             on_zoom_requested();
     });
 
-    m_location_in_use_chip = new InUseChip(this, ChromeIcon::Location, "Using your location", "This page is using your location");
-    m_microphone_in_use_chip = new InUseChip(this, ChromeIcon::Microphone, "Using your microphone", "This page is using your microphone");
-    m_camera_in_use_chip = new InUseChip(this, ChromeIcon::Camera, "Using your camera", "This page is using your camera");
+    m_location_in_use_chip = new InUseChip(this, ChromeIcon::Location, ui_text("Using your location"), ui_text("This page is using your location"));
+    m_microphone_in_use_chip = new InUseChip(this, ChromeIcon::Microphone, ui_text("Using your microphone"), ui_text("This page is using your microphone"));
+    m_camera_in_use_chip = new InUseChip(this, ChromeIcon::Camera, ui_text("Using your camera"), ui_text("This page is using your camera"));
     for (auto* chip : { m_location_in_use_chip, m_microphone_in_use_chip, m_camera_in_use_chip }) {
         chip->on_size_change = [this] {
             update_text_margins();
@@ -456,7 +457,7 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
         button->installEventFilter(this);
 
     update_text_margins();
-    setPlaceholderText("Search or enter address");
+    setPlaceholderText(ui_text("Search or enter address"));
     update_location_icon();
 
     m_omnibox.on_display_change = [this](WebView::Omnibox::Display const& display) {
@@ -1340,7 +1341,7 @@ void LocationEdit::update_location_icon()
         m_shows_site_settings_button = true;
         m_leading_icon_button->setIconSize({ 16, 16 });
         m_leading_icon_button->setFixedSize(LOCATION_SITE_SETTINGS_BUTTON_WIDTH, LOCATION_PILL_HEIGHT);
-        m_leading_icon_button->setToolTip("Site settings");
+        m_leading_icon_button->setToolTip(ui_text("Site settings"));
         show_indicator(LOCATION_TEXT_MARGIN_FOR_TEXT_X);
     };
 
@@ -1349,14 +1350,14 @@ void LocationEdit::update_location_icon()
         m_leading_icon_button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         m_leading_icon_button->setIcon(create_chrome_icon(ChromeIcon::Warning, Theme::chrome(*this).warning_ink));
         m_leading_icon_button->setIconSize({ 14, 14 });
-        m_leading_icon_button->setText("Not secure");
+        m_leading_icon_button->setText(ui_text("Not secure"));
 
         auto font = m_leading_icon_button->font();
         font.setPixelSize(12);
         font.setWeight(QFont::Medium);
-        auto width = QFontMetrics(font).horizontalAdvance("Not secure") + 14 + 5 + LOCATION_PILL_HORIZONTAL_PADDING;
+        auto width = QFontMetrics(font).horizontalAdvance(ui_text("Not secure")) + 14 + 5 + LOCATION_PILL_HORIZONTAL_PADDING;
         m_leading_icon_button->setFixedSize(width, LOCATION_PILL_HEIGHT);
-        m_leading_icon_button->setToolTip("The connection to this site is not secure");
+        m_leading_icon_button->setToolTip(ui_text("The connection to this site is not secure"));
         // NB: The pill is wider than the icon, so the text follows it.
         show_indicator(leading_indicator_inset(*this, *m_leading_icon_button) + width + LOCATION_LEADING_ITEM_GAP - LOCATION_TEXT_PADDING);
     };

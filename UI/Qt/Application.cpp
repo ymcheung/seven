@@ -41,6 +41,7 @@
 #include <UI/Qt/BookmarksPage.h>
 #include <UI/Qt/BrowserDisplayName.h>
 #include <UI/Qt/HubConnection.h>
+#include <UI/Qt/InterfaceLanguage.h>
 #include <UI/Qt/SystemAppearance.h>
 #if defined(AK_OS_MACOS)
 #    include <AK/AtomicRefCounted.h>
@@ -1279,6 +1280,7 @@ void Application::will_create_event_loop(Main::Arguments& arguments)
     // NB: Qt names the application after its executable by default, but accessibility tools and window managers know
     //     it by this name.
     QCoreApplication::setApplicationName(QStringLiteral("Ladybird"));
+    initialize_interface_language();
     QGuiApplication::setApplicationDisplayName(browser_display_name());
     auto qt_version = WebView::version_number_from(StringView { qVersion(), strlen(qVersion()) });
     auto ui_toolkit = qt_version.is_empty() ? "Qt"_string : MUST(String::formatted("Qt {}", qt_version));

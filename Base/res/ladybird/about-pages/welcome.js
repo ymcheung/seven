@@ -46,7 +46,7 @@ function updateSearchSuggestions() {
     searchSuggestions.classList.toggle("hidden", !engine?.supportsSuggestions);
     searchSuggestionsEnabled.checked = settings.searchEngine.suggestions;
     if (engine)
-        searchSuggestionsDescription.textContent = `Your typing in the address bar is sent to ${name} before you press Enter.`;
+        searchSuggestionsDescription.textContent = translateUI("Your typing in the address bar is sent to %1 before you press Enter.", name);
 }
 
 function renderSearchEngines() {
@@ -112,7 +112,7 @@ function updateDefaultBrowser() {
     defaultBrowser.classList.toggle("hidden", !isDefault && !canMakeDefault);
     defaultBrowserDescription.textContent =
         defaultBrowserFailure ??
-        (isDefault ? "Links from other apps open in this browser." : "Open links from other apps in this browser.");
+        (isDefault ? translateUI("Links from other apps open in this browser.") : translateUI("Open links from other apps in this browser."));
     makeDefaultBrowser.classList.toggle("hidden", !canMakeDefault);
 
     // A control row is filled under the pointer, and a click anywhere on it reaches the control its label names. This
