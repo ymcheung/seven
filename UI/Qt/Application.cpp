@@ -446,7 +446,7 @@ public:
         auto handled = QApplication::event(event);
 
 #if defined(AK_OS_MACOS)
-        if (event_type == QEvent::ApplicationActivate && !has_visible_browser_window())
+        if (event_type == QEvent::ApplicationActivate && !has_visible_browser_window() && !restore_parked_space())
             application.open_new_window(WebView::IsPrivate::No);
 #endif
 
@@ -1417,6 +1417,11 @@ Optional<String> Application::system_font_family() const
 #else
     return ui_font_family();
 #endif
+}
+
+void Application::set_spaces_for_testing(OwnPtr<SpaceStore> spaces)
+{
+    m_spaces = move(spaces);
 }
 
 BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation, Function<void(BrowserWindow&)> const& arrange)

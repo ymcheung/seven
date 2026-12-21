@@ -111,6 +111,19 @@ enum class SpaceFrameAction {
     Close,
 };
 
+struct SpacePlacement {
+    int x { 0 };
+    int y { 0 };
+    int width { 0 };
+    int height { 0 };
+    int maximized { 0 };
+    int ready { 0 };
+    SpaceBar::Action action { SpaceBar::Action::Switch };
+#if defined(AK_OS_WINDOWS)
+    WId frame { 0 };
+#endif
+};
+
 #if defined(AK_OS_WINDOWS)
 unsigned space_slide_message();
 unsigned space_selection_message();
@@ -118,5 +131,6 @@ unsigned space_activation_message();
 #endif
 bool forward_space_frame_action(QWidget&, SpaceFrameAction);
 bool handle_space_request(ReadonlySpan<URL::URL>, WindowConfiguration const* startup = nullptr);
+bool restore_parked_space();
 
 }

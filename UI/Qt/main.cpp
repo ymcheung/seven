@@ -193,16 +193,14 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         auto configuration = app->configuration_for_new_window();
 
         // FIXME: On private launch, defer regular session recovery until the user opens a regular window.
-        bool joining_frame = false;
-#if defined(AK_OS_WINDOWS)
+        bool handled_space_request = false;
         if (browser_options.new_window != WebView::NewWindow::Private)
-            joining_frame = Ladybird::handle_space_request(browser_options.urls, &configuration);
-#endif
+            handled_space_request = Ladybird::handle_space_request(browser_options.urls, &configuration);
         // Read before recovery can temporarily select other tab collections.
         auto* spaces = app->spaces();
-        bool resume_space = spaces && !joining_frame && browser_options.raw_urls.is_empty() && browser_options.new_window != WebView::NewWindow::Private;
+        bool resume_space = spaces && !handled_space_request && browser_options.raw_urls.is_empty() && browser_options.new_window != WebView::NewWindow::Private;
         auto saved = resume_space ? spaces->last_space() : Optional<Ladybird::Space> {};
-        auto* restored_window = joining_frame ? nullptr : app->restore_previous_session(configuration);
+        auto* restored_window = handled_space_request ? nullptr : app->restore_previous_session(configuration);
 
         auto destination = resume_space ? spaces->startup_space(saved, restored_window ? restored_window->space_id() : 0) : Optional<Ladybird::Space> {};
         if (destination.has_value() && destination->profile == spaces->profile())
@@ -211,7 +209,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         if (browser_options.new_window == WebView::NewWindow::Private) {
             app->offer_to_restore_unexpectedly_closed_tabs();
             app->on_new_window(browser_options.urls, WebView::IsPrivate::Yes);
-        } else if (joining_frame || Ladybird::handle_space_request(browser_options.urls)) {
+        } else if (handled_space_request || Ladybird::handle_space_request(browser_options.urls)) {
             app->offer_to_restore_unexpectedly_closed_tabs();
         } else if (!browser_options.raw_urls.is_empty()
             && !Ladybird::Application::session_store(WebView::IsPrivate::No).follows_restart()
